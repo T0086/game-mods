@@ -19,7 +19,7 @@ namespace WishRoulette;
 public static class ModEntry
 {
     public const string ModId = "WishRoulette";
-    public const string Version = "0.6.0";
+    public const string Version = "0.6.1";
 
     public static void Initialize()
     {
