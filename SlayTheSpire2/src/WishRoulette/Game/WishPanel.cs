@@ -30,7 +30,7 @@ internal sealed class WishPanel
     private Control _root;
     private Label _info;
     private Label _result;
-    private VBoxContainer _cardList;
+    private GridContainer _cardList;
     private Button _rollButton;
     private Button _colorlessBtn;
     private Button _othersBtn;
@@ -118,7 +118,8 @@ internal sealed class WishPanel
         scroll.CustomMinimumSize = new Vector2(540, 300);
         box.AddChild(scroll);
 
-        _cardList = new VBoxContainer();
+        _cardList = new GridContainer();
+        _cardList.Columns = 2;
         _cardList.CustomMinimumSize = new Vector2(520, 0);
         scroll.AddChild(_cardList);
 
@@ -277,8 +278,9 @@ internal sealed class WishPanel
         foreach (WishCardOption option in _cards)
         {
             var button = new Button();
-            button.Text = option.Title;
+            button.Text = $"{option.Title}　[{option.Tag}]";
             button.Alignment = HorizontalAlignment.Left;
+            button.CustomMinimumSize = new Vector2(250, 0);
             if (state.WishedCardId == option.Id)
             {
                 button.Text = "★ " + button.Text;

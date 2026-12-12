@@ -27,6 +27,9 @@ internal sealed class WishCardOption
     public string Title;
     public CardModel Model;
     public WishPoolSource Source;
+
+    /// <summary>稀有度标签（中文），列表里跟着牌名一起显示。</summary>
+    public string Tag;
 }
 
 /// <summary>
@@ -108,6 +111,7 @@ internal static class WishPool
                 Title = SafeTitle(card),
                 Model = card,
                 Source = source,
+                Tag = RarityTag(card),
             });
         }
     }
@@ -160,6 +164,19 @@ internal static class WishPool
         }
 
         return null;
+    }
+
+    private static string RarityTag(CardModel card)
+    {
+        switch (card.Rarity)
+        {
+            case CardRarity.Common: return "普通";
+            case CardRarity.Uncommon: return "罕见";
+            case CardRarity.Rare: return "稀有";
+            case CardRarity.Ancient: return "远古";
+            case CardRarity.Event: return "事件";
+            default: return "其他";
+        }
     }
 
     private static string SafeTitle(CardModel card)
