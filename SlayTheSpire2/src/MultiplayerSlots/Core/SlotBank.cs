@@ -1,0 +1,268 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using MegaCrit.Sts2.Core.Logging;
+
+namespace MultiplayerSlots;
+
+/// <summary>一个槽位的元信息。存在槽目录的 meta.json。</summary>
+internal sealed class SlotMeta
+{
+    public string Id { get; set; }
+    public string Name { get; set; }
+    public string SavedAt { get; set; }
+    public int ActIndex { get; set; }
+    public int PlayerCount { get; set; }
+    public string Players { get; set; }
+    public long FileBytes { get; set; }
+    public string Sha256 { get; set; }
+}
+
+/// <summary>
+/// 存档槽的落地层：每个槽一个目录，里面是 current_run_mp.save + meta.json。
+/// 目录：&lt;saves&gt;\multiplayerslots\&lt;id&gt;\
+/// </summary>
+internal static class SlotBank
+{
+    private const string RunFile = "current_run_mp.save";
+    private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { WriteIndented = true };
+
+    public static string SavesDir => Paths.SavesDir;
+
+    public static string RootDir
+    {
+        get
+        {
+            string saves = SavesDir;
+            return saves == null ? null : Path.Combine(saves, "multiplayerslots");
+        }
+    }
+
+    /// <summary>当前正在玩的那一局写进哪个槽（空＝还没指定，自动落到 auto 槽）。</summary>
+    public static string ActiveSlotFile
+    {
+        get
+        {
+            string root = RootDir;
+            return root == null ? null : Path.Combine(root, "active.txt");
+        }
+    }
+
+    public static string ActiveSlotId
+    {
+        get
+        {
+            try
+            {
+                string f = ActiveSlotFile;
+                if (f != null && File.Exists(f))
+                {
+                    string id = File.ReadAllText(f).Trim();
+                    if (id.Length > 0)
+                    {
+                        return id;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[MultiplayerSlots] 读 active 槽失败：" + ex.Message);
+            }
+
+            return "auto";
+        }
+    }
+
+    public static void SetActiveSlot(string id)
+    {
+        try
+        {
+            string root = RootDir;
+            if (root == null)
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(root);
+            File.WriteAllText(ActiveSlotFile, id ?? "auto");
+            Log.Info($"[MultiplayerSlots] 当前槽位 → {id}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 写 active 槽失败：" + ex.Message);
+        }
+    }
+
+    public static List<SlotMeta> List()
+    {
+        var list = new List<SlotMeta>();
+        try
+        {
+            string root = RootDir;
+            if (root == null || !Directory.Exists(root))
+            {
+                return list;
+            }
+
+            foreach (string dir in Directory.GetDirectories(root))
+            {
+                string metaPath = Path.Combine(dir, "meta.json");
+                if (!File.Exists(metaPath))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    SlotMeta meta = JsonSerializer.Deserialize<SlotMeta>(File.ReadAllText(metaPath), Json);
+                    if (meta != null)
+                    {
+                        list.Add(meta);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"[MultiplayerSlots] 读槽 {Path.GetFileName(dir)} 的 meta 失败：{ex.Message}");
+                }
+            }
+
+            list.Sort((a, b) => string.CompareOrdinal(b.SavedAt ?? string.Empty, a.SavedAt ?? string.Empty));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 列槽失败：" + ex);
+        }
+
+        return list;
+    }
+
+    /// <summary>把当前 multiplayer 存档抓进某个槽（默认 active 槽）。</summary>
+    public static bool Capture(string id, string name, int actIndex, int playerCount, string players)
+    {
+        try
+        {
+            string saves = SavesDir;
+            string root = RootDir;
+            if (saves == null || root == null)
+            {
+                Log.Info("[MultiplayerSlots] 找不到存档目录，抓不了槽");
+                return false;
+            }
+
+            string src = Path.Combine(saves, RunFile);
+            if (!File.Exists(src))
+            {
+                Log.Info("[MultiplayerSlots] 当前没有多人存档文件，跳过");
+                return false;
+            }
+
+            string dir = Path.Combine(root, id);
+            Directory.CreateDirectory(dir);
+            string dst = Path.Combine(dir, RunFile);
+            File.Copy(src, dst, true);
+
+            var meta = new SlotMeta
+            {
+                Id = id,
+                Name = name ?? id,
+                SavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                ActIndex = actIndex,
+                PlayerCount = playerCount,
+                Players = players,
+                FileBytes = new FileInfo(dst).Length,
+                Sha256 = Sha256Of(dst),
+            };
+            File.WriteAllText(Path.Combine(dir, "meta.json"), JsonSerializer.Serialize(meta, Json));
+
+            Log.Info($"[MultiplayerSlots] 存档写进槽 {id}（第 {actIndex + 1} 幕，{playerCount} 人，{meta.FileBytes} 字节）");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 抓槽出错：" + ex);
+            return false;
+        }
+    }
+
+    /// <summary>把某个槽盖回当前 multiplayer 存档。游戏下次读档就是那个槽。</summary>
+    public static bool LoadInto(string id)
+    {
+        try
+        {
+            string saves = SavesDir;
+            string root = RootDir;
+            if (saves == null || root == null)
+            {
+                return false;
+            }
+
+            string src = Path.Combine(root, id, RunFile);
+            if (!File.Exists(src))
+            {
+                Log.Info($"[MultiplayerSlots] 槽 {id} 里没有存档文件");
+                return false;
+            }
+
+            string dst = Path.Combine(saves, RunFile);
+            if (File.Exists(dst))
+            {
+                string backup = dst + ".before-slot-load";
+                File.Copy(dst, backup, true);
+            }
+
+            File.Copy(src, dst, true);
+            SetActiveSlot(id);
+            Log.Info($"[MultiplayerSlots] 已把槽 {id} 盖回当前多人存档，回主菜单点「继续」就是这个槽");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 载入槽出错：" + ex);
+            return false;
+        }
+    }
+
+    public static bool Delete(string id)
+    {
+        try
+        {
+            string root = RootDir;
+            if (root == null)
+            {
+                return false;
+            }
+
+            string dir = Path.Combine(root, id);
+            if (!Directory.Exists(dir))
+            {
+                return false;
+            }
+
+            Directory.Delete(dir, true);
+            Log.Info($"[MultiplayerSlots] 已删除槽 {id}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 删槽出错：" + ex.Message);
+            return false;
+        }
+    }
+
+    private static string Sha256Of(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            byte[] hash = sha.ComputeHash(stream);
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 算哈希失败：" + ex.Message);
+            return string.Empty;
+        }
+    }
+}
