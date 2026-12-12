@@ -166,6 +166,20 @@ internal static class WishPool
         return null;
     }
 
+    /// <summary>心愿牌的底概率：越稀有越难中。许一张稀有牌，本来就该比白牌难。</summary>
+    public static int BaseChanceOf(CardModel card)
+    {
+        switch (card.Rarity)
+        {
+            case CardRarity.Common: return 25;
+            case CardRarity.Uncommon: return 18;
+            case CardRarity.Rare: return 10;
+            case CardRarity.Ancient: return 6;
+            case CardRarity.Event: return 15;
+            default: return 15;
+        }
+    }
+
     private static string RarityTag(CardModel card)
     {
         switch (card.Rarity)

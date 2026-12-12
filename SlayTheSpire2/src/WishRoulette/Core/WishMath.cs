@@ -69,8 +69,14 @@ public static class WishMath
     /// <param name="pity">已累积的愿力（0..MaxPity）。</param>
     public static int Chance(int goldStacks, bool payHp, bool payMaxHp, int pity)
     {
+        return Chance(BaseChance, goldStacks, payHp, payMaxHp, pity);
+    }
+
+    /// <summary>同上，但基础值由调用方给（心愿牌稀有度决定）。</summary>
+    public static int Chance(int baseChance, int goldStacks, bool payHp, bool payMaxHp, int pity)
+    {
         int stacks = Math.Clamp(goldStacks, 0, MaxGoldStacks);
-        int value = BaseChance
+        int value = Math.Clamp(baseChance, 0, CapChance)
                     + stacks * GoldBonus
                     + (payHp ? HpBonus : 0)
                     + (payMaxHp ? MaxHpBonus : 0)

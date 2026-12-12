@@ -419,7 +419,7 @@ internal sealed class WishPanel
     {
         WishState state = WishStore.For(_player);
         string wish = string.IsNullOrEmpty(state.WishedCardId) ? "（还没选）" : CardTitle(state.WishedCardId);
-        int chance = WishMath.Chance(state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
+        int chance = CurrentChance(state);
 
         _info.Text = $"心愿：{wish}\n愿力：{state.Pity}　金币：{_player.Gold}　" +
                      $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}\n" +
@@ -515,13 +515,17 @@ internal sealed class WishPanel
                 Log.Info($"[WishRoulette] 血上限扣到 {newMax}（小怪房内的同步待多人验证）");
             }
 
-            int chance = WishMath.Chance(state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
+            int chance = CurrentChance(state);
             state.HalfPriceNext = false;       // 半价只在这一次生效
 
             var rng = new Random(System.Environment.TickCount ^ (int)_player.NetId);
             bool hit = WishMath.Hit(chance, rng);
             state.RolledThisRestSite = true;
             state.LastRolledKey = WishStore.CurrentKey;   // 记到火堆头上，读档回来不给第二次
+
+            // 先落盘再开奖励界面：奖励界面会 await 到玩家关掉为止，
+            // 这中间如果被 SL/杀进程，状态就丢了 → 上一次就是这么被绕过去的。
+            WishPersistence.Save();
 
             if (hit)
             {
@@ -570,6 +574,19 @@ internal sealed class WishPanel
             Log.Error("[WishRoulette] 抽奖出错：" + ex);
             SetResult("抽奖出错，看日志");
         }
+    }
+
+    /// <summary>这次的概率：底概率按心愿牌稀有度，再叠投入与愿力。</summary>
+    private int CurrentChance(WishState state)
+    {
+        int baseChance = WishMath.BaseChance;
+        CardModel card = WishPool.FindCard(_player, state.WishedCardId);
+        if (card != null)
+        {
+            baseChance = WishPool.BaseChanceOf(card);
+        }
+
+        return WishMath.Chance(baseChance, state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
     }
 
     /// <summary>把心愿 id 翻成卡名；找不到就退回 id。</summary>

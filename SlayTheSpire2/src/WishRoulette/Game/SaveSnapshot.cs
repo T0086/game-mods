@@ -204,21 +204,8 @@ internal sealed class SlHotkeyNode : Node
 
             _f7Down = f7;
 
-            bool f8 = Input.IsKeyPressed(Key.F8);
-            if (f8 && !_f8Down)
-            {
-                SaveSnapshot.Snapshot("F8 手动");
-            }
-
-            _f8Down = f8;
-
-            bool f9 = Input.IsKeyPressed(Key.F9);
-            if (f9 && !_f9Down)
-            {
-                SaveSnapshot.MarkRestorePending();
-            }
-
-            _f9Down = f9;
+            // 快照改成自动：每次自动存档后拍，按钮在暂停菜单里。
+            // 这里只留调试键（F5 自测 / F6 状态 / F7 面板）。
         }
         catch (Exception ex)
         {

@@ -155,7 +155,20 @@ internal static class RestSiteUiHook
             return new Vector2(400f, 160f);
         }
 
-        return new Vector2(maxX + 40f, Math.Max(160f, y));
+        // 让按钮和其它两张卡垂直居中对齐，而不是只看第一张的 Position.Y
+        float centerY = 0f;
+        int count = 0;
+        foreach (Node child in container.GetChildren())
+        {
+            if (child is Control c && c.Size.Y > 0f)
+            {
+                centerY += c.Position.Y + c.Size.Y / 2f;
+                count++;
+            }
+        }
+
+        float cardCenter = count > 0 ? centerY / count : y;
+        return new Vector2(maxX + 40f, Math.Max(140f, cardCenter - 105f));
     }
 
     private static async System.Threading.Tasks.Task LogButtonRectNextFrame(Button entry)
