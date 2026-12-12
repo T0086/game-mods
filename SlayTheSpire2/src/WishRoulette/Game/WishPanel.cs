@@ -410,17 +410,27 @@ internal sealed class WishPanel
         string desc = string.Empty;
         try
         {
-            desc = card.Description?.GetFormattedText() ?? string.Empty;
+            // 关键：把卡牌的动态数值（伤害/格挡/层数…）绑到 LocString 上再取文本，
+            // 否则占位符 {Damage:diff()} 会原样显示成 X。这是卡牌 UI 自己走的同一条路。
+            MegaCrit.Sts2.Core.Localization.LocString loc = card.Description;
+            card.DynamicVars.AddTo(loc);
+            desc = loc.GetFormattedText() ?? string.Empty;
         }
         catch (Exception ex)
         {
             Log.Error("[WishRoulette] 取牌面描述失败：" + ex.Message);
+            try
+            {
+                desc = card.Description?.GetFormattedText() ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                desc = string.Empty;
+            }
         }
 
-        // 牌面描述里有富文本标签 [gold]…[/gold] 和数值占位符 {Damage:diff()}；
-        // 我们不是卡牌 UI，没有那些动态变量，只能把标记去掉、留纯文字。
+        // 只去富文本标签，保留真实数值
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\[/?[a-zA-Z][^\]]*\]", string.Empty);
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\{[^}]*\}", "X");
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\s+", " ").Trim();
 
         return string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";

@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
 using MegaCrit.Sts2.Core.Saves.Managers;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Saves;
 
 namespace WishRoulette.Game;
 
@@ -68,6 +69,25 @@ internal static class AutoSnapshotAfterSave
     }
 }
 
+/// <summary>
+/// 真正把字节写进磁盘的是这个重载（退出/保存并退出走的就是它）。
+/// 只挂 (AbstractRoom) 那个的话，「保存并退出」之后覆盖根本不会发生——
+/// 实机上按了四次按钮，存档一次都没被还原，就是漏了这个。
+/// </summary>
+[HarmonyPatch(typeof(RunSaveManager), nameof(RunSaveManager.SaveRun), new[] { typeof(SerializableRun), typeof(bool) })]
+internal static class AutoSnapshotAfterSerializableSave
+{
+    private static void Postfix(Task __result)
+    {
+        if (__result == null)
+        {
+            return;
+        }
+
+        __result.ContinueWith(_ => SlAutoSnapshot.AfterSaveWritten("写出存档后"));
+    }
+}
+
 /// <summary>暂停菜单里加一个按钮。</summary>
 [HarmonyPatch(typeof(NPauseMenu), "_Ready")]
 internal static class PauseMenuSlButton
@@ -101,6 +121,10 @@ internal static class PauseMenuSlButton
                 try
                 {
                     Log.Info("[WishRoulette] SL：按钮被按下，保存并退出后会把存档还原到最近一次快照");
+                    // 两条路都铺上：
+                    //   1) 登记「下次启动还原」——这条已验证可用，退出后点「继续」就是快照那一刻
+                    //   2) 也标记「下次存档后覆盖」——如果游戏在这次保存里还会再写一次，就能当场生效
+                    SaveSnapshot.MarkRestorePending();
                     SlAutoSnapshot.MarkRestoreAfterNextSave();
                     Traverse.Create(__instance)
                         .Method("OnSaveAndQuitButtonPressed")

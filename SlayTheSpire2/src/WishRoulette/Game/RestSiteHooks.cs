@@ -109,6 +109,9 @@ internal static class RestSiteUiHook
                 if (entry is MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton native)
                 {
                     FixNativeEntryNow(native);
+                    // 画幅收一点：和另外两张一样大太抢眼
+                    native.Scale = new Vector2(0.85f, 0.85f);
+                    Log.Info("[WishRoulette] 许愿卡缩放到 0.85");
                 }
 
                 Log.Info($"[WishRoulette] 许愿按钮放进 ChoicesContainer，位置 {entry.Position}，" +
@@ -200,6 +203,25 @@ internal static class RestSiteUiHook
             else
             {
                 Log.Info("[WishRoulette] 找不到原生按钮的 _label");
+            }
+
+            // 悬停说明：房间的 hover 只认它自己建的按钮，我们这张要自己接管说明文字
+            try
+            {
+                button.MouseEntered += () =>
+                {
+                    var label = button.GetTree()?.Root?.GetNodeOrNull<RichTextLabel>("%Description");
+                    if (label == null)
+                    {
+                        return;
+                    }
+
+                    label.Text = WishHoverDescription.WishDescription;
+                };
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[WishRoulette] 连悬停说明失败：" + ex.Message);
             }
 
             // 点击：房间只给它自己建的按钮接信号，我们这个是外挂的，得自己连
