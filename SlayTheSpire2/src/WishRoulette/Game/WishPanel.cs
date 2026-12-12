@@ -58,7 +58,8 @@ internal sealed class WishPanel
 
     public void AttachTo(Control parent)
     {
-        _root = new PanelContainer();
+        var rootPanel = new PanelContainer();
+        _root = rootPanel;
         _root.Name = "WishRoulettePanel";
         _root.Visible = false;
 
@@ -75,6 +76,7 @@ internal sealed class WishPanel
         _root.Position = new Vector2(Math.Max(20f, viewport.X - panelW - 30f), 120f);
         _root.Size = new Vector2(panelW, panelH);
         _root.CustomMinimumSize = new Vector2(panelW, panelH);
+        PanelSkin.Apply(rootPanel, parent);
         parent.AddChild(_root);
 
         var box = new VBoxContainer();
@@ -177,6 +179,42 @@ internal sealed class WishPanel
         RebuildDropdown();
         RefreshInfo();
         _ = LogPanelRect();
+    }
+
+    /// <summary>把面板挪到某个控件（许愿卡）正下方，居中。布局要等一帧才稳。</summary>
+    public void PlaceUnder(Control anchor)
+    {
+        _ = PlaceUnderAsync(anchor);
+    }
+
+    private async System.Threading.Tasks.Task PlaceUnderAsync(Control anchor)
+    {
+        try
+        {
+            for (int i = 0; i < 3 && GodotObject.IsInstanceValid(anchor); i++)
+            {
+                await anchor.ToSignal(anchor.GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+
+            if (_root == null || !GodotObject.IsInstanceValid(_root) || !GodotObject.IsInstanceValid(anchor))
+            {
+                return;
+            }
+
+            Rect2 rect = anchor.GetGlobalRect();
+            Vector2 size = _root.Size;
+            Vector2 viewport = _root.GetViewportRect().Size;
+            float x = rect.Position.X + rect.Size.X / 2f - size.X / 2f;
+            float y = rect.Position.Y + rect.Size.Y + 26f;
+            x = Math.Max(16f, Math.Min(x, viewport.X - size.X - 16f));
+            y = Math.Max(16f, Math.Min(y, viewport.Y - size.Y - 16f));
+            _root.Position = new Vector2(x, y);
+            Log.Info($"[WishRoulette] 面板贴到许愿卡下方 ({x},{y})，卡 rect={rect.Position} {rect.Size}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 贴面板位置出错：" + ex.Message);
+        }
     }
 
     private async System.Threading.Tasks.Task LogPanelRect()
@@ -308,6 +346,18 @@ internal sealed class WishPanel
 
     private int GoldCostNow(WishState state) => WishMath.GoldPrice(state.HalfPriceNext) * state.GoldStacks;
 
+    private int ChanceWith(WishState state, int goldStacks, bool payHp, bool payMaxHp)
+    {
+        int baseChance = WishMath.BaseChance;
+        CardModel card = WishPool.FindCard(_player, state.WishedCardId);
+        if (card != null)
+        {
+            baseChance = WishPool.BaseChanceOf(card);
+        }
+
+        return WishMath.Chance(baseChance, goldStacks, payHp, payMaxHp, state.Pity);
+    }
+
     private int CurrentChance(WishState state)
     {
         int baseChance = WishMath.BaseChance;
@@ -333,15 +383,22 @@ internal sealed class WishPanel
 
         _wishDesc.Text = DescribeWish(state.WishedCardId);
 
-        _goldButton.Text = $"投钱 +{WishMath.GoldBonus}%（{WishMath.GoldPrice(state.HalfPriceNext)}×{state.GoldStacks + 1}）";
+        int nowChance = CurrentChance(state);
+        int afterGold = ChanceWith(state, state.GoldStacks + 1, state.PayHp, state.PayMaxHp);
+        int afterHp = ChanceWith(state, state.GoldStacks, !state.PayHp, state.PayMaxHp);
+        int afterMaxHp = ChanceWith(state, state.GoldStacks, state.PayHp, !state.PayMaxHp);
+
+        _goldButton.Text = $"投钱 {WishMath.GoldPrice(state.HalfPriceNext)} 金（{nowChance}% → {afterGold}%）";
         _goldButton.Disabled = state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks;
 
-        _hpCheck.Text = (state.PayHp ? "✓ " : string.Empty) + $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";
+        _hpCheck.Text = (state.PayHp ? "✓ " : string.Empty)
+                        + $"付血 -{HpCostNow(_player)}（{nowChance}% → {afterHp}%）";
         _hpCheck.AddThemeColorOverride("font_color",
             state.PayHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
         _hpCheck.Disabled = state.RolledThisRestSite;
 
-        _maxHpCheck.Text = (state.PayMaxHp ? "✓ " : string.Empty) + $"扣血上限 -{WishMath.MaxHpCost}（+{WishMath.MaxHpBonus}%）";
+        _maxHpCheck.Text = (state.PayMaxHp ? "✓ " : string.Empty)
+                           + $"扣血上限 -{WishMath.MaxHpCost}（{nowChance}% → {afterMaxHp}%）";
         _maxHpCheck.AddThemeColorOverride("font_color",
             state.PayMaxHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
         _maxHpCheck.Disabled = state.RolledThisRestSite;
@@ -357,7 +414,8 @@ internal sealed class WishPanel
         }
 
         _rollButton.Disabled = state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId);
-        _rollButton.Text = $"抽一次（费用 {GoldCostNow(state)} 金）";
+        int cost = GoldCostNow(state);
+        _rollButton.Text = cost > 0 ? $"抽一次（{cost} 金）" : "抽一次（免费）";
     }
 
     private string CardTitle(string id)

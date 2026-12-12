@@ -30,12 +30,21 @@ internal static class SlotBank
 
     public static string SavesDir => Paths.SavesDir;
 
+    /// <summary>
+    /// 槽目录放在 saves **之外**：saves 里只有游戏自己的 current_run*.save，
+    /// 那些会被 Steam 云同步覆盖/删除；槽是我们自己的备份，不能被云碰。
+    /// </summary>
     public static string RootDir
     {
         get
         {
-            string saves = SavesDir;
-            return saves == null ? null : Path.Combine(saves, "multiplayerslots");
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(appData))
+            {
+                return null;
+            }
+
+            return Path.Combine(appData, "SlayTheSpire2", "mods-storage", "MultiplayerSlots");
         }
     }
 
@@ -287,6 +296,46 @@ internal static class SlotBank
         {
             Log.Error("[MultiplayerSlots] 读存档信息失败：" + ex.Message);
             return (-1, -1);
+        }
+    }
+
+
+    /// <summary>把当前的单人/多人存档各拷一份到 mods-storage（带时间戳），防丢。</summary>
+    public static int BackupCurrent()
+    {
+        try
+        {
+            string saves = SavesDir;
+            string root = RootDir;
+            if (saves == null || root == null)
+            {
+                return 0;
+            }
+
+            string dir = Path.Combine(root, "backups");
+            Directory.CreateDirectory(dir);
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            int copied = 0;
+            foreach (string name in new[] { "current_run.save", "current_run_mp.save" })
+            {
+                string src = Path.Combine(saves, name);
+                if (!File.Exists(src))
+                {
+                    continue;
+                }
+
+                string dst = Path.Combine(dir, stamp + "-" + name);
+                File.Copy(src, dst, true);
+                copied++;
+                Log.Info($"[MultiplayerSlots] 备份 {name} → {dst}");
+            }
+
+            return copied;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 备份出错：" + ex);
+            return 0;
         }
     }
 

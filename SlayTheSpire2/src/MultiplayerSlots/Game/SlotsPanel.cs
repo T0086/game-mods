@@ -93,6 +93,16 @@ internal static class SlotsPanel
         };
         actions.AddChild(saveHere);
 
+        var backup = new Button();
+        backup.Text = "备份当前存档";
+        backup.Pressed += () =>
+        {
+            int n = SlotBank.BackupCurrent();
+            SetHint(n > 0 ? $"已把当前存档备份 {n} 份到 mods-storage（不会被云同步动）" : "备份失败：没有可备份的存档，看日志");
+            Refresh();
+        };
+        actions.AddChild(backup);
+
         var close = new Button();
         close.Text = "关闭";
         close.Pressed += () =>

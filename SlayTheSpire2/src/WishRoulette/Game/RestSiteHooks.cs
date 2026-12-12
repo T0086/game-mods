@@ -113,6 +113,9 @@ internal static class RestSiteUiHook
                 Log.Info($"[WishRoulette] 许愿按钮放进 ChoicesContainer，位置 {entry.Position}，" +
                          $"容器里原有 {choices.GetChildCount() - 1} 个选项");
 
+                // 面板贴到「许愿」卡正下方
+                panel.PlaceUnder(entry);
+
                 // 容器有布局的话，位置会被它接管；再把面板也挂回这里没意义，保持 CanvasLayer
             }
             else
