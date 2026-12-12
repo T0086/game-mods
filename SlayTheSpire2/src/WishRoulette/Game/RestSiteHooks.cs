@@ -94,7 +94,8 @@ internal static class RestSiteUiHook
             var hotkeys = new SlHotkeyNode();
             hotkeys.Name = "SlHotkey";
             layer.AddChild(hotkeys);
-            Button entry = panel.CreateEntryButton();
+            // 优先用游戏自己的火堆选项按钮：和「休息 / 锻造」同一套场景，样式完全一致。
+            Control entry = TryCreateNativeEntry(me) ?? panel.CreateEntryButton();
             entry.Name = "WishRouletteEntry";
 
             Control choices = __instance.GetNodeOrNull<Control>("%ChoicesContainer")
@@ -105,6 +106,10 @@ internal static class RestSiteUiHook
                 entry.Size = new Vector2(170, 210);
                 choices.AddChild(entry);
                 WishUi.Entry = entry;
+                if (entry is MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton native)
+                {
+                    FixNativeEntryNow(native);
+                }
 
                 Log.Info($"[WishRoulette] 许愿按钮放进 ChoicesContainer，位置 {entry.Position}，" +
                          $"容器里原有 {choices.GetChildCount() - 1} 个选项");
@@ -129,6 +134,91 @@ internal static class RestSiteUiHook
         catch (Exception ex)
         {
             Log.Error("[WishRoulette] 挂火堆入口出错：" + ex);
+        }
+    }
+
+
+    /// <summary>
+    /// 用 NRestSiteButton 场景造一个真选项按钮。拿不到就返回 null，调用方退回自绘按钮。
+    /// 造出来后要么在两帧后改标题/图标（此时子节点已就绪）。
+    /// </summary>
+    private static Control TryCreateNativeEntry(Player me)
+    {
+        try
+        {
+            System.Reflection.FieldInfo pathField = AccessTools.Field(
+                typeof(MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton), "_scenePath");
+            string scenePath = pathField?.GetValue(null) as string;
+            if (string.IsNullOrEmpty(scenePath))
+            {
+                Log.Info("[WishRoulette] 拿不到火堆按钮场景路径，退回自绘按钮");
+                return null;
+            }
+
+            PackedScene scene = MegaCrit.Sts2.Core.Assets.PreloadManager.Cache.GetScene(scenePath);
+            if (scene == null)
+            {
+                Log.Info($"[WishRoulette] 场景加载失败：{scenePath}");
+                return null;
+            }
+
+            var button = scene.Instantiate<MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton>(
+                PackedScene.GenEditState.Disabled);
+            button.Option = new WishRestSiteOption(me);
+
+            Log.Info("[WishRoulette] 用游戏原生火堆按钮造「许愿」");
+            return button;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 造原生火堆按钮失败，退回自绘：" + ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 原生按钮进树之后（_Ready 已经跑过，_label / _icon 都有值）把文案和图标改掉：
+    /// 文案本是本地化 key（OPTION_WishRoulette.name），图标按 OptionId 拼路径、我们没这张图。
+    /// </summary>
+    private static void FixNativeEntryNow(MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton button)
+    {
+        try
+        {
+            Type t = typeof(MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton);
+
+            object label = AccessTools.Field(t, "_label")?.GetValue(button);
+            if (label is Godot.Label l)
+            {
+                l.Text = "许愿";
+                Log.Info("[WishRoulette] 原生按钮文案改成「许愿」");
+            }
+            else if (label != null)
+            {
+                Traverse.Create(label).Property("Text").SetValue("许愿");
+                Log.Info($"[WishRoulette] 原生按钮文案改成「许愿」（{label.GetType().Name}）");
+            }
+            else
+            {
+                Log.Info("[WishRoulette] 找不到原生按钮的 _label");
+            }
+
+            Texture2D portrait = WishUi.JackpotPortrait();
+            object icon = AccessTools.Field(t, "_icon")?.GetValue(button);
+            if (icon is TextureRect rect && portrait != null)
+            {
+                rect.Texture = portrait;
+                rect.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+                rect.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
+                Log.Info("[WishRoulette] 原生按钮图标换成大奖立绘");
+            }
+            else
+            {
+                Log.Info($"[WishRoulette] 原生按钮图标没换（icon={icon?.GetType().Name ?? "null"} portrait={(portrait != null)}）");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 改原生按钮出错：" + ex);
         }
     }
 
@@ -171,7 +261,7 @@ internal static class RestSiteUiHook
         return new Vector2(maxX + 40f, Math.Max(140f, cardCenter - 105f));
     }
 
-    private static async System.Threading.Tasks.Task LogButtonRectNextFrame(Button entry)
+    private static async System.Threading.Tasks.Task LogButtonRectNextFrame(Control entry)
     {
         try
         {

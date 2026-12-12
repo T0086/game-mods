@@ -121,7 +121,7 @@ internal sealed class WishPanel
         box.AddChild(scroll);
 
         _cardList = new GridContainer();
-        _cardList.Columns = 5;
+        _cardList.Columns = 4;
         _cardList.AddThemeConstantOverride("h_separation", 10);
         _cardList.AddThemeConstantOverride("v_separation", 10);
         _cardList.CustomMinimumSize = new Vector2(920, 0);
@@ -355,8 +355,8 @@ internal sealed class WishPanel
             var button = new Button();
             button.Text = $"{option.Title} [{option.Tag}]";
             button.Alignment = HorizontalAlignment.Center;
-            button.CustomMinimumSize = new Vector2(168, 208);
-            button.AddThemeConstantOverride("icon_max_width", 150);
+            button.CustomMinimumSize = new Vector2(220, 296);
+            button.AddThemeConstantOverride("icon_max_width", 206);
             button.AddThemeColorOverride("font_color", RarityColor(option.Model));
             if (option.Model != null)
             {
