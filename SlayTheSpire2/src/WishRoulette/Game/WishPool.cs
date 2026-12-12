@@ -90,7 +90,17 @@ internal static class WishPool
                 break;
         }
 
-        result.Sort((a, b) => string.CompareOrdinal(a.Title, b.Title));
+        // 排序：先按稀有度（普通→罕见→稀有→远古→其它），同档按当前语言的首字母
+        result.Sort((a, b) =>
+        {
+            int ra = RarityRank(a), rb = RarityRank(b);
+            if (ra != rb)
+            {
+                return ra.CompareTo(rb);
+            }
+
+            return string.Compare(a.Title, b.Title, System.StringComparison.CurrentCulture);
+        });
         return result;
     }
 
@@ -144,6 +154,29 @@ internal static class WishPool
         }
 
         return character.Id.Entry;
+    }
+
+    private static int RarityRank(WishCardOption o)
+    {
+        if (o.Model == null)
+        {
+            return 9;
+        }
+
+        switch (o.Model.Rarity)
+        {
+            case CardRarity.Basic:
+            case CardRarity.Common:
+                return 0;
+            case CardRarity.Uncommon:
+                return 1;
+            case CardRarity.Rare:
+                return 2;
+            case CardRarity.Ancient:
+                return 3;
+            default:
+                return 4;
+        }
     }
 
     private static void AddPool(CardPoolModel pool, WishPoolSource source, List<WishCardOption> into, string owner = null)

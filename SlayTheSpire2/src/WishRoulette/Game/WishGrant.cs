@@ -52,19 +52,46 @@ internal static class WishGrant
     {
         try
         {
-            CardCreationOptions options = CardCreationOptions.ForRoom(player, RoomType.Monster);
-            List<CardCreationResult> cards = CardFactory.CreateForReward(player, 1, options).ToList();
-            if (cards.Count == 0)
+            // 安慰奖池 = 本角色 + 所有已解锁角色（未解锁的不进池），按稀有度权重抽一张
+            var pool = WishPool.BuildFor(player, WishPoolSource.Character);
+            WishState st = WishStore.For(player);
+            foreach (string id in st.UnlockedCharacterPools)
             {
-                Log.Info("[WishRoulette] 安慰牌没抽到（CreateForReward 返回空）");
+                pool.AddRange(WishPool.BuildFor(player, WishPoolSource.Others, id));
+            }
+
+            pool.RemoveAll(o => o.Model == null);
+            if (pool.Count == 0)
+            {
+                Log.Info("[WishRoulette] 安慰奖池是空的，跳过");
                 return;
             }
 
+            double total = 0;
+            foreach (var o in pool)
+            {
+                total += WishPool.BaseChanceOf(o.Model);
+            }
+
+            var rng = new Random();
+            double roll = rng.NextDouble() * total;
+            WishCardOption pick = pool[pool.Count - 1];
+            foreach (var o in pool)
+            {
+                roll -= WishPool.BaseChanceOf(o.Model);
+                if (roll <= 0)
+                {
+                    pick = o;
+                    break;
+                }
+            }
+
+            Log.Info($"[WishRoulette] 安慰奖从 {pool.Count} 张里抽到 {pick.Title}（池含已解锁角色）");
             var reward = new CardReward(
-                cards.Select(c => c.Card),
+                new List<CardModel> { pick.Model.ToMutable() },
                 CardCreationSource.Other,
                 player,
-                options);
+                CardCreationOptions.ForRoom(player, RoomType.Monster));
 
             Log.Info("[WishRoulette] 发放安慰牌");
             await RewardsCmd.OfferCustom(player, new List<Reward> { reward });

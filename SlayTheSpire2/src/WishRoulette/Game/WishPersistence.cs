@@ -120,7 +120,8 @@ internal static class WishPersistence
                 state.HalfPriceNext = parts[3] == "1";
                 if (parts.Length >= 6)
                 {
-                    state.UnlockedColorless = parts[4] == "1";
+                    // 解锁只在本局有效：读档不恢复，每局重新解锁
+                state.UnlockedColorless = false;
                     state.UnlockedOthers = parts[5] == "1";
                 }
 
@@ -156,6 +157,153 @@ internal static class WishPersistence
         }
     }
 
+
+    // ---------------- 解锁跟存档走 ----------------
+    // 每次写档后，把「存档文件哈希 → 当时的解锁状态」记一份。
+    // 读档（含 SL 回档）后哈希回到旧值，解锁也就回到那一刻，和金币严格一致。
+
+    private static string UnlockMapPath()
+    {
+        try
+        {
+            return Path.Combine(Path.GetDirectoryName(FilePath), "unlock-map.txt");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string RunSavePath()
+    {
+        try
+        {
+            string root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlayTheSpire2");
+            if (!Directory.Exists(root))
+            {
+                return null;
+            }
+
+            foreach (string f in Directory.GetFiles(root, "current_run.save", SearchOption.AllDirectories))
+            {
+                if (f.Replace('\\', '/').Contains("/mods/"))
+                {
+                    return f;
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        return null;
+    }
+
+    private static string SaveHash()
+    {
+        try
+        {
+            string p = RunSavePath();
+            if (p == null || !File.Exists(p))
+            {
+                return null;
+            }
+
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            byte[] h = sha.ComputeHash(File.ReadAllBytes(p));
+            return Convert.ToHexString(h).Substring(0, 16);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>写档后调用：把当前解锁状态挂到这份存档的哈希上。</summary>
+    public static void SnapshotUnlocks(WishState s)
+    {
+        try
+        {
+            string h = SaveHash();
+            string map = UnlockMapPath();
+            if (h == null || map == null)
+            {
+                return;
+            }
+
+            var dict = new Dictionary<string, string>();
+            if (File.Exists(map))
+            {
+                foreach (string line in File.ReadAllLines(map))
+                {
+                    int i = line.IndexOf('\t');
+                    if (i > 0)
+                    {
+                        dict[line.Substring(0, i)] = line.Substring(i + 1);
+                    }
+                }
+            }
+
+            dict[h] = (s.UnlockedColorless ? "1" : "0") + "|" + string.Join(",", s.UnlockedCharacterPools);
+            while (dict.Count > 40)
+            {
+                dict.Remove(dict.Keys.First());
+            }
+
+            File.WriteAllLines(map, dict.Select(kv => kv.Key + "\t" + kv.Value));
+            Log.Info($"[WishRoulette] 解锁快照已记（存档 {h}，角色 {s.UnlockedCharacterPools.Count} 个）");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 写解锁快照失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>读档 / 打开面板时调用：把解锁恢复成这份存档当时的样子。</summary>
+    public static void RestoreUnlocks(WishState s)
+    {
+        try
+        {
+            string h = SaveHash();
+            string map = UnlockMapPath();
+            if (h == null || map == null || !File.Exists(map))
+            {
+                return;
+            }
+
+            foreach (string line in File.ReadAllLines(map))
+            {
+                int i = line.IndexOf('\t');
+                if (i <= 0 || line.Substring(0, i) != h)
+                {
+                    continue;
+                }
+
+                string[] parts = line.Substring(i + 1).Split('|');
+                s.UnlockedColorless = parts.Length > 0 && parts[0] == "1";
+                s.UnlockedCharacterPools.Clear();
+                if (parts.Length > 1 && parts[1].Length > 0)
+                {
+                    foreach (string id in parts[1].Split(','))
+                    {
+                        if (id.Length > 0)
+                        {
+                            s.UnlockedCharacterPools.Add(id);
+                        }
+                    }
+                }
+
+                Log.Info($"[WishRoulette] 解锁已按存档恢复（{h}）：角色 {s.UnlockedCharacterPools.Count} 个");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 恢复解锁失败：" + ex.Message);
+        }
+    }
+
     public static void Save()
     {
         try
@@ -175,7 +323,7 @@ internal static class WishPersistence
                   .Append(s.Pity).Append('|')
                   .Append(s.HalfPriceNext ? '1' : '0')
                   .Append('|')
-                  .Append(s.UnlockedColorless ? '1' : '0')
+                  .Append(false ? '1' : '0')
                   .Append('|')
                   .Append(s.UnlockedOthers ? '1' : '0')
                   .Append('|')
@@ -183,7 +331,7 @@ internal static class WishPersistence
                   .Append('|')
                   .Append(s.GotWishThisRun ? '1' : '0')
                   .Append('|')
-                  .Append(string.Join(",", s.UnlockedCharacterPools))
+                  .Append(string.Empty)
                   .Append('\n');
             }
 

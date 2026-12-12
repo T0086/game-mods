@@ -194,6 +194,15 @@ internal sealed class WishPanel
         box.AddChild(_result);
 
         Current = this;
+        try
+        {
+            // 打开面板就对齐一次：读档 / SL 后解锁回到这份存档当时的样子
+            WishPersistence.RestoreUnlocks(WishStore.For(_player));
+        }
+        catch (Exception)
+        {
+        }
+
         RebuildCharItems();
         if (_charDropdown.ItemCount > 0)
         {
@@ -571,6 +580,8 @@ internal sealed class WishPanel
         }
 
         Texture2D icon = TryGetEnergyTexture();
+        Log.Info($"[WishRoulette] 描述诊断：含标记={text.Contains('\u0001')}，图标={((icon == null) ? "null" : icon.ResourcePath)}，角色类型={_player?.Character?.GetType().FullName}");
+        DumpTextures(_player?.Character);
         string[] parts = text.Split('\u0001');
         for (int i = 0; i < parts.Length; i++)
         {
@@ -584,6 +595,36 @@ internal sealed class WishPanel
                 _wishDesc.AppendText(parts[i]);
             }
         }
+    }
+
+    private static void DumpTextures(object obj)
+    {
+        if (obj == null)
+        {
+            Log.Info("[WishRoulette] 角色对象为空");
+            return;
+        }
+
+        var names = new System.Collections.Generic.List<string>();
+        const System.Reflection.BindingFlags F =
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        foreach (System.Reflection.PropertyInfo p in obj.GetType().GetProperties(F))
+        {
+            if (typeof(Texture2D).IsAssignableFrom(p.PropertyType))
+            {
+                names.Add("P:" + p.Name);
+            }
+        }
+
+        foreach (System.Reflection.FieldInfo f2 in obj.GetType().GetFields(F))
+        {
+            if (typeof(Texture2D).IsAssignableFrom(f2.FieldType))
+            {
+                names.Add("F:" + f2.Name);
+            }
+        }
+
+        Log.Info("[WishRoulette] 角色上的纹理成员：" + (names.Count == 0 ? "（没有）" : string.Join(",", names)));
     }
 
     private Texture2D TryGetEnergyTexture()
@@ -667,6 +708,15 @@ internal sealed class WishPanel
         {
             _ = MegaCrit.Sts2.Core.Saves.SaveManager.Instance.SaveRun(null);
             Log.Info("[WishRoulette] 已把当前局写回存档（金币变化落盘）");
+            try
+            {
+                // 存档写完，把「这份存档 → 当时的解锁」记下来
+                WishState st = WishStore.For(_player);
+                WishPersistence.SnapshotUnlocks(st);
+            }
+            catch (Exception)
+            {
+            }
         }
         catch (Exception ex)
         {
@@ -902,7 +952,15 @@ internal sealed class WishPanel
 
         // 能量图标是 SmartFormat 的行内图，Label 里画不出来，直接去掉（前面的数字还在，读起来就是「0费攻击牌」）
         // 能量图标不是贴图路径，是角色资源里的 Texture2D；这里留标记，渲染时插图片
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", "\u0001");
+        // {IfUpgraded:show:升级后|升级前} —— 我们给的是未升级的牌，取竖线后面那段
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]IfUpgraded:show:([^{}]*)[})]", m =>
+        {
+            string[] parts = m.Groups[1].Value.Split('|');
+            return parts[parts.Length - 1].TrimEnd('+');
+        });
+        // 其它没展开的花括号占位一律清掉，别再漏原文
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\{[^{}]*\}", string.Empty);
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", "能量");
         // 其它行内图标（星辰、能量球之类）画不出图，用一个符号占位，别让句子变成「获得。」
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(][^{}()]*Icons\([^{}]*\)[})]", "✦");
         // 没绑定上的动态变量（mod 卡的变量名不固定）用 ? 代替，别再吐出「:diff()」这种噪声
