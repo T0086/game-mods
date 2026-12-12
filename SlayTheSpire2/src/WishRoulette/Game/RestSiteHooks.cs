@@ -202,6 +202,20 @@ internal static class RestSiteUiHook
                 Log.Info("[WishRoulette] 找不到原生按钮的 _label");
             }
 
+            // 点击：房间只给它自己建的按钮接信号，我们这个是外挂的，得自己连
+            try
+            {
+                button.Connect("Released",
+                    Callable.From<MegaCrit.Sts2.Core.Nodes.GodotExtensions.NClickableControl>(_ =>
+                    {
+                        Log.Info("[WishRoulette] 原生许愿卡被点击");
+                        WishPanel.ToggleCurrent();
+                    }));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[WishRoulette] 连点击信号失败：" + ex.Message);
+            }
             Texture2D portrait = WishUi.JackpotPortrait();
             object icon = AccessTools.Field(t, "_icon")?.GetValue(button);
             if (icon is TextureRect rect && portrait != null)
