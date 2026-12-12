@@ -8,6 +8,7 @@
 | 游戏 | Mod | 最新版本 | 说明 |
 |---|---|---|---|
 | Slay the Spire 2 | [Map Route Helper](SlayTheSpire2/) | `SlayTheSpire2-MapRoute-v0.5.0` | 地图上按条件画出所有并列最优路线；顺带把商人删牌降到 25、商店两个特权 |
+| Slay the Spire 2 | [Wish Roulette](SlayTheSpire2/src/WishRoulette/) | `SlayTheSpire2-WishRoulette-v0.5.1`（prerelease） | 火堆许愿轮盘：选一张心愿牌、交钱/花血/扣血上限提概率，没中给安慰奖并攒愿力；三档牌池 |
 | Monster Hunter Wilds | [Item Box Fill](MonsterHunterWilds/ItemBoxFill/) | `MonsterHunterWilds-ItemBoxFill-v1.0.0` | 把道具箱里的药品/弹药/调和原料补到上限；怪物素材不动 |
 
 ## 下载哪个
