@@ -136,12 +136,22 @@ internal sealed class WishPanel
 
         _hpCheck = new CheckBox();
         _hpCheck.Text = "付血";
-        _hpCheck.Toggled += _ => RefreshInfo();
+        _hpCheck.Toggled += pressed =>
+        {
+            WishStore.For(_player).PayHp = pressed;
+            Log.Info($"[WishRoulette] 付血 = {pressed}");
+            RefreshInfo();
+        };
         invest.AddChild(_hpCheck);
 
         _maxHpCheck = new CheckBox();
         _maxHpCheck.Text = "扣血上限";
-        _maxHpCheck.Toggled += _ => RefreshInfo();
+        _maxHpCheck.Toggled += pressed =>
+        {
+            WishStore.For(_player).PayMaxHp = pressed;
+            Log.Info($"[WishRoulette] 扣血上限 = {pressed}");
+            RefreshInfo();
+        };
         invest.AddChild(_maxHpCheck);
 
         var row = new HBoxContainer();
@@ -470,11 +480,11 @@ internal sealed class WishPanel
             _othersBtn.Disabled = state.RolledThisRestSite && _source != WishPoolSource.Others;
         }
 
-        _hpCheck.ButtonPressed = state.PayHp;
+        if (_hpCheck.ButtonPressed != state.PayHp) { _hpCheck.ButtonPressed = state.PayHp; }
         _hpCheck.Text = $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";
         _hpCheck.Disabled = state.RolledThisRestSite;
 
-        _maxHpCheck.ButtonPressed = state.PayMaxHp;
+        if (_maxHpCheck.ButtonPressed != state.PayMaxHp) { _maxHpCheck.ButtonPressed = state.PayMaxHp; }
         _maxHpCheck.Text = $"扣血上限 {WishMath.MaxHpCost}（+{WishMath.MaxHpBonus}%）";
         _maxHpCheck.Disabled = state.RolledThisRestSite;
 
