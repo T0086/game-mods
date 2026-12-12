@@ -30,6 +30,28 @@ internal static class WishDebugDump
             sb.AppendLine($"  取本地玩家失败：{ex.GetType().Name}: {ex.Message}");
         }
 
+        // 多人相关的底细：单机 / 房主 / 客户端、几个玩家、各自 netId 与角色
+        try
+        {
+            var run = Shared.CurrentRun as MegaCrit.Sts2.Core.Runs.RunState;
+            if (run != null)
+            {
+                sb.AppendLine($"  网络类型：{MegaCrit.Sts2.Core.Runs.RunManager.Instance?.NetService?.Type}");
+                sb.AppendLine($"  玩家数：{run.Players?.Count ?? 0}");
+                if (run.Players != null)
+                {
+                    foreach (Player p in run.Players)
+                    {
+                        sb.AppendLine($"    玩家 net={p?.NetId} 角色={p?.Character?.Id}");
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine($"  网络信息出错：{ex.GetType().Name}: {ex.Message}");
+        }
+
         if (me == null)
         {
             sb.AppendLine("  本地玩家：拿不到（还没进局，或 LocalContext.NetId 为空）");
