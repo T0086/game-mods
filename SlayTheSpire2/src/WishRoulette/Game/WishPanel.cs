@@ -1,14 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MegaCrit.Sts2.Core.Factories;
-using System.Threading.Tasks;
 using Godot;
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Rewards;
-using MegaCrit.Sts2.Core.Rooms;
-using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
@@ -18,25 +13,30 @@ using WishRoulette.Core;
 namespace WishRoulette.Game;
 
 /// <summary>
-/// 火堆上的「许愿轮盘」UI（纯文字版，先把机制跑通）。
-/// 结构：入口按钮 → 面板（心愿列表 + 三个投入开关 + 抽一次 + 结果）
+/// 火堆上的「心愿轮盘」面板。
+///
+/// 界面刻意做小：一局只许一次愿，没必要摆一面卡墙——
+///   池子切换（本角色 / 无色 / 其他角色）→ 下拉框选一张牌 → 描述 → 投入 → 抽。
 /// </summary>
 internal sealed class WishPanel
 {
+    public static WishPanel Current { get; private set; }
+
     private readonly Player _player;
-    private readonly List<WishCardOption> _cards;
+    private List<WishCardOption> _cards;
     private WishPoolSource _source = WishPoolSource.Character;
 
     private Control _root;
     private Label _info;
     private Label _result;
-    private GridContainer _cardList;
+    private OptionButton _wishDropdown;
+    private Label _wishDesc;
     private Button _rollButton;
-    private Button _colorlessBtn;
-    private Button _othersBtn;
     private Button _goldButton;
     private Button _hpCheck;
     private Button _maxHpCheck;
+    private Button _colorlessBtn;
+    private Button _othersBtn;
 
     public WishPanel(Player player)
     {
@@ -44,10 +44,6 @@ internal sealed class WishPanel
         _cards = WishPool.BuildFor(player, _source);
     }
 
-    /// <summary>当前火堆上那一个面板（F7 兜底开合用）。</summary>
-    public static WishPanel Current { get; private set; }
-
-    /// <summary>F7：不管按钮画没画出来，都能把面板翻出来。</summary>
     public static void ToggleCurrent()
     {
         if (Current?._root == null)
@@ -57,7 +53,7 @@ internal sealed class WishPanel
 
         Current._root.Visible = !Current._root.Visible;
         Current.RefreshInfo();
-        Log.Info($"[WishRoulette] F7 切换面板 → {(Current._root.Visible ? "开" : "关")}");
+        Log.Info($"[WishRoulette] 切换面板 → {(Current._root.Visible ? "开" : "关")}");
     }
 
     public void AttachTo(Control parent)
@@ -66,31 +62,23 @@ internal sealed class WishPanel
         _root.Name = "WishRoulettePanel";
         _root.Visible = false;
 
-        // 套用游戏自己的主题（字号、配色、按钮皮肤），否则我们的控件是 Godot 默认灰样，
-        // 和火堆那两张卡放一起很跳。从父链上找第一个带 Theme 的节点，找不到再用 ProjectTheme。
         Theme theme = FindTheme(parent);
         if (theme != null)
         {
             _root.Theme = theme;
-            Log.Info("[WishRoulette] 面板已套用游戏主题");
         }
 
-        // 用 TopLeft 锚点 + 明确的像素位置。之前用 Center 锚点再给 Position，
-        // Position 变成了「相对锚点的偏移」，面板直接跑到右下角外面去了（实机截图确认）。
         Vector2 viewport = parent.GetViewportRect().Size;
-        const float panelW = 980f;
-        const float panelH = 640f;
+        const float panelW = 620f;
+        const float panelH = 330f;
         _root.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
-        // 放在最右边、贴着入口按钮的右侧：入口按钮实测在 x≈1221..1391，
-        // 面板从 1400 起就不会压到它（上一版 1300 起，字叠字了）。
-        _root.Position = new Vector2(
-            Math.Max(20f, viewport.X - panelW - 30f),
-            90f);
+        _root.Position = new Vector2(Math.Max(20f, viewport.X - panelW - 30f), 120f);
         _root.Size = new Vector2(panelW, panelH);
         _root.CustomMinimumSize = new Vector2(panelW, panelH);
         parent.AddChild(_root);
 
         var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 6);
         _root.AddChild(box);
 
         var title = new Label();
@@ -116,16 +104,29 @@ internal sealed class WishPanel
         _othersBtn.Pressed += () => SwitchSource(WishPoolSource.Others);
         srcRow.AddChild(_othersBtn);
 
-        var scroll = new ScrollContainer();
-        scroll.CustomMinimumSize = new Vector2(940, 380);
-        box.AddChild(scroll);
+        _wishDropdown = new OptionButton();
+        _wishDropdown.CustomMinimumSize = new Vector2(560, 40);
+        _wishDropdown.FitToLongestItem = false;
+        _wishDropdown.ItemSelected += index =>
+        {
+            if (index < 0 || index >= _cards.Count)
+            {
+                return;
+            }
 
-        _cardList = new GridContainer();
-        _cardList.Columns = 4;
-        _cardList.AddThemeConstantOverride("h_separation", 10);
-        _cardList.AddThemeConstantOverride("v_separation", 10);
-        _cardList.CustomMinimumSize = new Vector2(920, 0);
-        scroll.AddChild(_cardList);
+            WishState s = WishStore.For(_player);
+            s.WishedCardId = _cards[(int)index].Id;
+            Log.Info($"[WishRoulette] 心愿改成 {s.WishedCardId}");
+            WishPersistence.Save();
+            RefreshInfo();
+        };
+        box.AddChild(_wishDropdown);
+
+        _wishDesc = new Label();
+        _wishDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _wishDesc.CustomMinimumSize = new Vector2(560, 56);
+        _wishDesc.AddThemeFontSizeOverride("font_size", 12);
+        box.AddChild(_wishDesc);
 
         var invest = new HBoxContainer();
         box.AddChild(invest);
@@ -135,7 +136,7 @@ internal sealed class WishPanel
         invest.AddChild(_goldButton);
 
         _hpCheck = new Button();
-        _hpCheck.CustomMinimumSize = new Vector2(180, 40);
+        _hpCheck.CustomMinimumSize = new Vector2(170, 38);
         _hpCheck.Pressed += () =>
         {
             WishState s = WishStore.For(_player);
@@ -146,7 +147,7 @@ internal sealed class WishPanel
         invest.AddChild(_hpCheck);
 
         _maxHpCheck = new Button();
-        _maxHpCheck.CustomMinimumSize = new Vector2(200, 40);
+        _maxHpCheck.CustomMinimumSize = new Vector2(190, 38);
         _maxHpCheck.Pressed += () =>
         {
             WishState s = WishStore.For(_player);
@@ -168,23 +169,21 @@ internal sealed class WishPanel
         close.Pressed += () => _root.Visible = false;
         row.AddChild(close);
 
-        // 自测：不消耗抽奖机会，直接把心愿牌发出去。抽中最高 85%，靠运气等不现实，
-        // 这条链路必须能单独验。（键盘热键在自动注入下测不到，所以做成按钮）
         var selfTest = new Button();
         selfTest.Text = "自测发心愿牌";
         selfTest.Pressed += () => WishSelfTest.Run();
         row.AddChild(selfTest);
 
         _result = new Label();
+        _result.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(_result);
 
         Current = this;
-        RebuildCardList();
+        RebuildDropdown();
         RefreshInfo();
         _ = LogPanelRect();
     }
 
-    /// <summary>布局跑完后把面板真实矩形写进日志：位置/宽度是不是我以为的那样，一眼就能对。</summary>
     private async System.Threading.Tasks.Task LogPanelRect()
     {
         try
@@ -203,12 +202,6 @@ internal sealed class WishPanel
 
             Rect2 rect = _root.GetGlobalRect();
             Log.Info($"[WishRoulette] 面板 rect={rect.Position.X},{rect.Position.Y} {rect.Size.X}x{rect.Size.Y}");
-
-            // 把几个关键控件的矩形也报出来：自动点击/排查时不用再靠肉眼量像素
-            LogRect("投钱", _goldButton);
-            LogRect("付血", _hpCheck);
-            LogRect("扣血上限", _maxHpCheck);
-            LogRect("抽一次", _rollButton);
         }
         catch (Exception ex)
         {
@@ -216,84 +209,18 @@ internal sealed class WishPanel
         }
     }
 
-    private static void LogRect(string label, Control control)
-    {
-        try
-        {
-            if (control == null)
-            {
-                return;
-            }
-
-            Rect2 r = control.GetGlobalRect();
-            Log.Info($"[WishRoulette]   {label} rect={r.Position.X},{r.Position.Y} {r.Size.X}x{r.Size.Y}");
-        }
-        catch (Exception)
-        {
-            // 只是诊断，出错不影响功能
-        }
-    }
-
-    /// <summary>往上找游戏自己的 Theme（项目主题或某个 Control 上设的）。</summary>
-    private static Theme FindTheme(Node from)
-    {
-        try
-        {
-            Node node = from;
-            while (node != null)
-            {
-                if (node is Control control && control.Theme != null)
-                {
-                    return control.Theme;
-                }
-
-                node = node.GetParent();
-            }
-
-            SceneTree tree = from?.GetTree();
-            if (tree?.Root != null)
-            {
-                return tree.Root.Theme ?? ThemeDB.GetProjectTheme();
-            }
-
-            return ThemeDB.GetProjectTheme();
-        }
-        catch (Exception ex)
-        {
-            Log.Error("[WishRoulette] 找主题出错：" + ex.Message);
-            return null;
-        }
-    }
-
+    /// <summary>入口按钮（原生火堆卡走不到这里时用的兜底自绘按钮）。</summary>
     public Button CreateEntryButton()
     {
         var button = new Button();
         button.Text = "许愿";
-
-        // 用「大奖」那张卡的立绘当图标，让它看起来像火堆上的另一个选项，而不是一条灰条
-        Texture2D portrait = WishUi.JackpotPortrait();
-        if (portrait != null)
-        {
-            button.Icon = portrait;
-            button.ExpandIcon = true;
-            button.VerticalIconAlignment = VerticalAlignment.Top;
-        }
-
-        button.Alignment = HorizontalAlignment.Center;
         button.CustomMinimumSize = new Vector2(170, 210);
-        button.AddThemeConstantOverride("icon_max_width", 120);
-
-        button.Pressed += () =>
-        {
-            _root.Visible = !_root.Visible;
-            RefreshInfo();
-        };
+        button.Pressed += ToggleCurrent;
         return button;
     }
 
-    // ---------------------------------------------------------------- 池子切换
+    // ---------------------------------------------------------------- 池子与下拉框
 
-    /// <summary>切到某个池子；没解锁的池子先收钱（每局一次）。</summary>
     private async void SwitchSource(WishPoolSource source)
     {
         try
@@ -310,7 +237,7 @@ internal sealed class WishPanel
                 await PlayerCmd.LoseGold((decimal)WishMath.ColorlessUnlock, _player, GoldLossType.Spent);
                 state.UnlockedColorless = true;
                 WishPersistence.Save();
-                Log.Info($"[WishRoulette] 本局解锁无色牌池（{WishMath.ColorlessUnlock} 金）");
+                Log.Info($"[WishRoulette] 解锁无色牌池（{WishMath.ColorlessUnlock} 金）");
             }
             else if (source == WishPoolSource.Others && !state.UnlockedOthers)
             {
@@ -323,14 +250,13 @@ internal sealed class WishPanel
                 await PlayerCmd.LoseGold((decimal)WishMath.OthersUnlock, _player, GoldLossType.Spent);
                 state.UnlockedOthers = true;
                 WishPersistence.Save();
-                Log.Info($"[WishRoulette] 本局解锁其他角色池（{WishMath.OthersUnlock} 金）");
+                Log.Info($"[WishRoulette] 解锁其他角色池（{WishMath.OthersUnlock} 金）");
             }
 
             _source = source;
-            _cards.Clear();
-            _cards.AddRange(WishPool.BuildFor(_player, source));
+            _cards = WishPool.BuildFor(_player, source);
             Log.Info($"[WishRoulette] 心愿池切成 {source}，{_cards.Count} 张");
-            RebuildCardList();
+            RebuildDropdown();
             RefreshInfo();
         }
         catch (Exception ex)
@@ -339,60 +265,29 @@ internal sealed class WishPanel
         }
     }
 
-    // ---------------------------------------------------------------- 心愿列表
-
-    private void RebuildCardList()
+    private void RebuildDropdown()
     {
-        foreach (Node child in _cardList.GetChildren())
+        if (_wishDropdown == null)
         {
-            child.QueueFree();
+            return;
         }
 
+        _wishDropdown.Clear();
         WishState state = WishStore.For(_player);
-        foreach (WishCardOption option in _cards)
+        int selectIndex = -1;
+        for (int i = 0; i < _cards.Count; i++)
         {
-            // 卡面按钮：立绘图 + 牌名，稀有度用字色区分，接近游戏里的卡
-            var button = new Button();
-            button.Text = $"{option.Title} [{option.Tag}]";
-            button.Alignment = HorizontalAlignment.Center;
-            button.CustomMinimumSize = new Vector2(220, 296);
-            button.AddThemeConstantOverride("icon_max_width", 206);
-            button.AddThemeColorOverride("font_color", RarityColor(option.Model));
-            if (option.Model != null)
+            WishCardOption option = _cards[i];
+            _wishDropdown.AddItem($"{option.Title} [{option.Tag}]", i);
+            if (option.Id == state.WishedCardId)
             {
-                try
-                {
-                    Texture2D portrait = option.Model.Portrait;
-                    if (portrait != null)
-                    {
-                        button.Icon = portrait;
-                        button.ExpandIcon = true;
-                        button.VerticalIconAlignment = VerticalAlignment.Top;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Error($"[WishRoulette] 取 {option.Id} 立绘失败：{ex.Message}");
-                }
+                selectIndex = i;
             }
+        }
 
-            if (state.WishedCardId == option.Id)
-            {
-                button.Text = $"★ {option.Title} [{option.Tag}]";
-                button.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.3f));
-            }
-
-            string id = option.Id;
-            button.Pressed += () =>
-            {
-                WishState s = WishStore.For(_player);
-                s.WishedCardId = id;
-                Log.Info($"[WishRoulette] 心愿改成 {id}");
-                WishPersistence.Save();
-                RebuildCardList();
-                RefreshInfo();
-            };
-            _cardList.AddChild(button);
+        if (selectIndex >= 0)
+        {
+            _wishDropdown.Select(selectIndex);
         }
     }
 
@@ -418,52 +313,120 @@ internal sealed class WishPanel
 
     private int GoldCostNow(WishState state) => WishMath.GoldPrice(state.HalfPriceNext) * state.GoldStacks;
 
-    // ---------------------------------------------------------------- 抽
+    private int CurrentChance(WishState state)
+    {
+        int baseChance = WishMath.BaseChance;
+        CardModel card = WishPool.FindCard(_player, state.WishedCardId);
+        if (card != null)
+        {
+            baseChance = WishPool.BaseChanceOf(card);
+        }
+
+        return WishMath.Chance(baseChance, state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
+    }
+
+    // ---------------------------------------------------------------- 刷新
 
     private void RefreshInfo()
     {
         WishState state = WishStore.For(_player);
         string wish = string.IsNullOrEmpty(state.WishedCardId) ? "（还没选）" : CardTitle(state.WishedCardId);
-        int chance = CurrentChance(state);
+        _info.Text = $"心愿：{wish}　愿力：{state.Pity}　金币：{_player.Gold}　" +
+                     $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}　" +
+                     $"这次概率：{CurrentChance(state)}%" +
+                     (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
 
-        _info.Text = $"心愿：{wish}\n愿力：{state.Pity}　金币：{_player.Gold}　" +
-                     $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}\n" +
-                     $"这次概率：{chance}%" + (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
+        _wishDesc.Text = DescribeWish(state.WishedCardId);
 
-        _goldButton.Text = state.HalfPriceNext
-            ? $"投钱 +{WishMath.GoldBonus}%（半价 {WishMath.GoldPrice(true)}×{state.GoldStacks + 1}）"
-            : $"投钱 +{WishMath.GoldBonus}%（{WishMath.GoldPrice(false)}×{state.GoldStacks + 1}）";
+        _goldButton.Text = $"投钱 +{WishMath.GoldBonus}%（{WishMath.GoldPrice(state.HalfPriceNext)}×{state.GoldStacks + 1}）";
         _goldButton.Disabled = state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks;
 
-        if (_colorlessBtn != null)
-        {
-            _colorlessBtn.Text = state.UnlockedColorless
-                ? "无色牌 ✓"
-                : $"无色牌（{WishMath.ColorlessUnlock} 金）";
-            _colorlessBtn.Disabled = state.RolledThisRestSite && _source != WishPoolSource.Colorless;
-        }
-
-        if (_othersBtn != null)
-        {
-            _othersBtn.Text = state.UnlockedOthers
-                ? "其他角色 ✓"
-                : $"其他角色（{WishMath.OthersUnlock} 金）";
-            _othersBtn.Disabled = state.RolledThisRestSite && _source != WishPoolSource.Others;
-        }
-
-        _hpCheck.Text = (state.PayHp ? "✓ " : "") + $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";
+        _hpCheck.Text = (state.PayHp ? "✓ " : string.Empty) + $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";
         _hpCheck.AddThemeColorOverride("font_color",
             state.PayHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
         _hpCheck.Disabled = state.RolledThisRestSite;
 
-        _maxHpCheck.Text = (state.PayMaxHp ? "✓ " : "") + $"扣血上限 -{WishMath.MaxHpCost}（+{WishMath.MaxHpBonus}%）";
+        _maxHpCheck.Text = (state.PayMaxHp ? "✓ " : string.Empty) + $"扣血上限 -{WishMath.MaxHpCost}（+{WishMath.MaxHpBonus}%）";
         _maxHpCheck.AddThemeColorOverride("font_color",
             state.PayMaxHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
         _maxHpCheck.Disabled = state.RolledThisRestSite;
 
+        if (_colorlessBtn != null)
+        {
+            _colorlessBtn.Text = state.UnlockedColorless ? "无色牌 ✓" : $"无色牌（{WishMath.ColorlessUnlock} 金）";
+        }
+
+        if (_othersBtn != null)
+        {
+            _othersBtn.Text = state.UnlockedOthers ? "其他角色 ✓" : $"其他角色（{WishMath.OthersUnlock} 金）";
+        }
+
         _rollButton.Disabled = state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId);
         _rollButton.Text = $"抽一次（费用 {GoldCostNow(state)} 金）";
     }
+
+    private string CardTitle(string id)
+    {
+        foreach (WishCardOption option in _cards)
+        {
+            if (option.Id == id)
+            {
+                return option.Title;
+            }
+        }
+
+        CardModel card = WishPool.FindCard(_player, id);
+        try
+        {
+            return card?.Title ?? id;
+        }
+        catch (Exception)
+        {
+            return id;
+        }
+    }
+
+    private string DescribeWish(string id)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return "还没选牌。上面下拉框里挑一张，下面会显示它的效果。";
+        }
+
+        CardModel card = WishPool.FindCard(_player, id);
+        if (card == null)
+        {
+            return id;
+        }
+
+        string type = card.Type switch
+        {
+            CardType.Attack => "攻击",
+            CardType.Skill => "技能",
+            CardType.Power => "能力",
+            _ => card.Type.ToString(),
+        };
+
+        string desc = string.Empty;
+        try
+        {
+            desc = card.Description?.GetFormattedText() ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 取牌面描述失败：" + ex.Message);
+        }
+
+        // 牌面描述里有富文本标签 [gold]…[/gold] 和数值占位符 {Damage:diff()}；
+        // 我们不是卡牌 UI，没有那些动态变量，只能把标记去掉、留纯文字。
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\[/?[a-zA-Z][^\]]*\]", string.Empty);
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\{[^}]*\}", "X");
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\s+", " ").Trim();
+
+        return string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";
+    }
+
+    // ---------------------------------------------------------------- 抽
 
     private async void OnRollPressed()
     {
@@ -495,7 +458,6 @@ internal sealed class WishPanel
                 return;
             }
 
-            // 先把代价收掉，再抽（抽之前就定死这次的机会，避免抽完再扣导致状态不一致）
             if (goldCost > 0)
             {
                 await PlayerCmd.LoseGold((decimal)goldCost, _player, GoldLossType.Spent);
@@ -510,28 +472,20 @@ internal sealed class WishPanel
             if (state.PayMaxHp)
             {
                 int newMax = Math.Max(1, (_player.Creature?.MaxHp ?? 1) - WishMath.MaxHpCost);
-
-                // 用游戏自己的 SetMaxHp：它会走 SetMaxHpInternal 并发出变更事件，
-                // HUD 才会刷新。上一版是反射直接写 _maxHp，值改了但界面还显示旧上限。
                 await CreatureCmd.SetMaxHp(_player.Creature, newMax);
                 if ((_player.Creature?.CurrentHp ?? 0) > newMax)
                 {
                     await CreatureCmd.SetCurrentHp(_player.Creature, newMax);
                 }
-
-                Log.Info($"[WishRoulette] 血上限扣到 {newMax}（多人同步待验证）");
             }
 
             int chance = CurrentChance(state);
-            state.HalfPriceNext = false;       // 半价只在这一次生效
+            state.HalfPriceNext = false;
 
             var rng = new Random(System.Environment.TickCount ^ (int)_player.NetId);
             bool hit = WishMath.Hit(chance, rng);
             state.RolledThisRestSite = true;
-            state.LastRolledKey = WishStore.CurrentKey;   // 记到火堆头上，读档回来不给第二次
-
-            // 先落盘再开奖励界面：奖励界面会 await 到玩家关掉为止，
-            // 这中间如果被 SL/杀进程，状态就丢了 → 上一次就是这么被绕过去的。
+            state.LastRolledKey = WishStore.CurrentKey;
             WishPersistence.Save();
 
             if (hit)
@@ -539,9 +493,6 @@ internal sealed class WishPanel
                 state.Pity = WishMath.AfterHit(state.Pity);
                 SetResult($"中了！（{chance}%）");
                 Log.Info($"[WishRoulette] 抽中 {state.WishedCardId}（{chance}%），立刻开奖励界面");
-
-                // 先把自己这块面板收起来：奖励界面是叠在上面的，我们这个 CanvasLayer 在最上层，
-                // 不收起来会挡住点牌/跳过
                 if (_root != null)
                 {
                     _root.Visible = false;
@@ -569,7 +520,6 @@ internal sealed class WishPanel
 
                 SetResult($"没中（{chance}%）→ 愿力 {state.Pity}，{extra}；另给一张随机安慰牌（可跳过）");
                 Log.Info($"[WishRoulette] 没中（{chance}%）→ {extra}，愿力 {state.Pity}，发安慰牌");
-
                 await WishGrant.OfferConsolationCard(_player);
             }
 
@@ -583,57 +533,34 @@ internal sealed class WishPanel
         }
     }
 
-    /// <summary>稀有度配色，和游戏里卡牌的边框色调对齐。</summary>
-    private static Color RarityColor(CardModel card)
-    {
-        if (card == null)
-        {
-            return new Color(0.85f, 0.85f, 0.85f);
-        }
-
-        switch (card.Rarity)
-        {
-            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Common: return new Color(0.85f, 0.85f, 0.85f);
-            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Uncommon: return new Color(0.45f, 0.75f, 1f);
-            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare: return new Color(1f, 0.8f, 0.25f);
-            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Ancient: return new Color(0.85f, 0.5f, 1f);
-            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Event: return new Color(0.5f, 0.95f, 0.6f);
-            default: return new Color(0.9f, 0.9f, 0.9f);
-        }
-    }
-
-    /// <summary>这次的概率：底概率按心愿牌稀有度，再叠投入与愿力。</summary>
-    private int CurrentChance(WishState state)
-    {
-        int baseChance = WishMath.BaseChance;
-        CardModel card = WishPool.FindCard(_player, state.WishedCardId);
-        if (card != null)
-        {
-            baseChance = WishPool.BaseChanceOf(card);
-        }
-
-        return WishMath.Chance(baseChance, state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
-    }
-
-    /// <summary>把心愿 id 翻成卡名；找不到就退回 id。</summary>
-    private string CardTitle(string id)
-    {
-        foreach (WishCardOption option in _cards)
-        {
-            if (option.Id == id)
-            {
-                return option.Title;
-            }
-        }
-
-        return id;
-    }
-
     private void SetResult(string text)
     {
         if (_result != null)
         {
             _result.Text = text;
+        }
+    }
+
+    private static Theme FindTheme(Node from)
+    {
+        try
+        {
+            Node node = from;
+            while (node != null)
+            {
+                if (node is Control control && control.Theme != null)
+                {
+                    return control.Theme;
+                }
+
+                node = node.GetParent();
+            }
+
+            return ThemeDB.GetProjectTheme();
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 }
