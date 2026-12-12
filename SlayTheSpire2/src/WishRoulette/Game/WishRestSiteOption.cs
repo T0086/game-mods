@@ -18,6 +18,9 @@ internal sealed class WishRestSiteOption : RestSiteOption
 
     public override string OptionId => "WishRoulette";
 
+    /// <summary>整局只给一次：抽中过心愿牌之后，这张卡就变灰不能点。</summary>
+    public override bool IsEnabled => !WishStore.For(Owner).GotWishThisRun;
+
     public override Task<bool> OnSelect()
     {
         WishPanel.ToggleCurrent();

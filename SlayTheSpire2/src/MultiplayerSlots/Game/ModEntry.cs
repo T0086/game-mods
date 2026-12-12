@@ -97,13 +97,13 @@ internal static class CaptureMultiplayerSave
 /// 主菜单「多人模式」里多一个入口：复制游戏自己的 NSubmenuButton（就是「创建 / 加入」那种卡），
 /// 文案改成「多人存档槽」，点开槽位面板。复制出来的节点不会带上原按钮连到子菜单的信号。
 /// </summary>
-[HarmonyPatch(typeof(NMultiplayerSubmenu), "_Ready")]
-internal static class MultiplayerSubmenuSlotsButton
+[HarmonyPatch(typeof(NMultiplayerHostSubmenu), "_Ready")]
+internal static class HostSubmenuSlotsButton
 {
-    private static readonly AccessTools.FieldRef<NMultiplayerSubmenu, Node> LoadButtonRef =
-        AccessTools.FieldRefAccess<NMultiplayerSubmenu, Node>("_loadButton");
+    private static readonly AccessTools.FieldRef<NMultiplayerHostSubmenu, Node> HostButtonRef =
+        AccessTools.FieldRefAccess<NMultiplayerHostSubmenu, Node>("_hostButton");
 
-    private static void Postfix(NMultiplayerSubmenu __instance)
+    private static void Postfix(NMultiplayerHostSubmenu __instance)
     {
         try
         {
@@ -112,11 +112,11 @@ internal static class MultiplayerSubmenuSlotsButton
                 return;
             }
 
-            Node load = LoadButtonRef(__instance);
-            Node container = __instance.GetNodeOrNull<Control>("ButtonContainer") ?? load?.GetParent();
+            Node load = HostButtonRef(__instance);
+            Node container = load?.GetParent();
             if (load == null || container == null)
             {
-                Log.Info("[MultiplayerSlots] 多人子菜单里没找到按钮容器");
+                Log.Info("[MultiplayerSlots] 创建子菜单里没找到按钮容器");
                 return;
             }
 
@@ -144,7 +144,7 @@ internal static class MultiplayerSubmenuSlotsButton
                     }
                 }));
 
-            Log.Info("[MultiplayerSlots] 多人模式菜单已加「多人存档槽」（原生卡样式）");
+            Log.Info("[MultiplayerSlots] 创建菜单已加「多人存档槽」（原生卡样式）");
         }
         catch (Exception ex)
         {

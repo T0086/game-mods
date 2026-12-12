@@ -95,6 +95,16 @@ internal static class RestSiteUiHook
                 if (entry is MegaCrit.Sts2.Core.Nodes.RestSite.NRestSiteButton native)
                 {
                     FixNativeEntryNow(native);
+                    if (WishStore.For(me).GotWishThisRun)
+                    {
+                        native.Disable();
+                        if (native.GetNodeOrNull<Label>("Label") is Label usedLabel)
+                        {
+                            usedLabel.Text = "许愿（本局已用）";
+                        }
+
+                        Log.Info("[WishRoulette] 本局已用过心愿，许愿卡置灰");
+                    }
                     // 画幅收一点：和另外两张一样大太抢眼
                     native.Scale = new Vector2(0.85f, 0.85f);
                     Log.Info("[WishRoulette] 许愿卡缩放到 0.85");

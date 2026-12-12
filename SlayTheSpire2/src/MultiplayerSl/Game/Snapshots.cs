@@ -35,12 +35,21 @@ internal static class Snapshots
                 return 0;
             }
 
-            // 已经登记了「下次启动还原」时，不要再拿新存档覆盖快照——
-            // 否则按下按钮后游戏自己保存一次，快照就变成「按下那一刻」，回档就没意义了。
+            // 已经登记了还原时，这次存档写完就立刻拿快照盖回去——
+            // 「保存并退出」会写出新存档，不盖回去的话回档等于回到按下按钮那一刻。
             string pending = Path.Combine(dir, PendingName);
             if (File.Exists(pending))
             {
-                Log.Info("[MultiplayerSl] 已登记还原，这次存档不覆盖快照");
+                RestoreLatest("按下快速SL后");
+                try
+                {
+                    File.Delete(pending);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("[MultiplayerSl] 删标记失败：" + ex.Message);
+                }
+
                 return 0;
             }
 

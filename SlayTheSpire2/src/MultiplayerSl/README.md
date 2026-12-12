@@ -46,3 +46,10 @@
 | 自动存档 | `RunSaveManager.SaveRun(AbstractRoom?)` |
 | 写出存档（保存并退出走这个） | `RunSaveManager.SaveRun(SerializableRun, bool isMultiplayer)` |
 | 暂停菜单 | `NPauseMenu._buttonContainer`、`OnSaveAndQuitButtonPressed` |
+
+## 即时回档（参考 QuickRestart 的做法）
+
+即时回档的接口顺序参考了 Steam 创意工坊的 **QuickRestart**（作者见其工坊页）：清理当前房间 → 读存档 → `RunState.FromSerializable` → `SetUpSavedSingleplayer` → `NGame.LoadRun`。代码是按这些游戏接口自己写的，没有复制它的源码。
+
+- 单人局：按下「快速SL」→ 快照盖回存档 → 内存里重载这一局，**不退出游戏**（实机日志：清理当前房间 → 即时回档完成 → 回到火堆房间）
+- 多人局：`SetUpSavedMultiplayer` 需要一个 `LoadRunLobby` 对象，还没接上，仍退回「保存并退出 + 下次启动还原」

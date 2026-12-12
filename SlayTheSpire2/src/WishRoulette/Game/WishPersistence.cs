@@ -129,6 +129,11 @@ internal static class WishPersistence
                     state.LastRolledKey = parts[6];
                 }
 
+                if (parts.Length >= 8)
+                {
+                    state.GotWishThisRun = parts[7] == "1";
+                }
+
                 loaded++;
             }
 
@@ -164,6 +169,8 @@ internal static class WishPersistence
                   .Append(s.UnlockedOthers ? '1' : '0')
                   .Append('|')
                   .Append(s.LastRolledKey ?? string.Empty)
+                  .Append('|')
+                  .Append(s.GotWishThisRun ? '1' : '0')
                   .Append('\n');
             }
 

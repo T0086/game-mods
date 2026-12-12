@@ -23,6 +23,9 @@ internal sealed class WishState
     /// <summary>本次火堆已经抽过（每火堆一次）。</summary>
     public bool RolledThisRestSite;
 
+    /// <summary>这一局已经抽中过心愿牌——整局只给一次。</summary>
+    public bool GotWishThisRun;
+
     /// <summary>抽中了、但奖励还没发出去（等下一次战斗奖励结算时追加）。</summary>
     public bool PendingGrant;
 

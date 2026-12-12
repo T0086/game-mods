@@ -169,11 +169,6 @@ internal sealed class WishPanel
         close.Pressed += () => _root.Visible = false;
         row.AddChild(close);
 
-        var selfTest = new Button();
-        selfTest.Text = "自测发心愿牌";
-        selfTest.Pressed += () => WishSelfTest.Run();
-        row.AddChild(selfTest);
-
         _result = new Label();
         _result.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(_result);
@@ -501,6 +496,7 @@ internal sealed class WishPanel
             if (hit)
             {
                 state.Pity = WishMath.AfterHit(state.Pity);
+                state.GotWishThisRun = true;
                 SetResult($"中了！（{chance}%）");
                 Log.Info($"[WishRoulette] 抽中 {state.WishedCardId}（{chance}%），立刻开奖励界面");
                 if (_root != null)

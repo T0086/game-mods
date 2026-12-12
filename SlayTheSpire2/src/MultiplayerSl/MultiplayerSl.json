@@ -1,9 +1,9 @@
 {
   "id": "MultiplayerSl",
-  "name": "Multiplayer SL",
+  "name": "快速SL（包括多人）",
   "author": "空游",
   "description": "多人局内存档快照：每次自动存档后拍一张，暂停菜单一个按钮「SL：回到进房间前」，点它登记还原，退出重进后读档前把快照盖回去。",
-  "version": "1.2.0",
+  "version": "2.1.0",
   "min_game_version": "0.111.1",
   "has_pck": false,
   "has_dll": true,
