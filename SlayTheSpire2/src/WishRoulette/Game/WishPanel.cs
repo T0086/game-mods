@@ -25,12 +25,15 @@ internal sealed class WishPanel
 {
     private readonly Player _player;
     private readonly List<WishCardOption> _cards;
+    private WishPoolSource _source = WishPoolSource.Character;
 
     private Control _root;
     private Label _info;
     private Label _result;
     private VBoxContainer _cardList;
     private Button _rollButton;
+    private Button _colorlessBtn;
+    private Button _othersBtn;
     private Button _goldButton;
     private CheckBox _hpCheck;
     private CheckBox _maxHpCheck;
@@ -38,7 +41,7 @@ internal sealed class WishPanel
     public WishPanel(Player player)
     {
         _player = player;
-        _cards = WishPool.BuildFor(player);
+        _cards = WishPool.BuildFor(player, _source);
     }
 
     public void AttachTo(Control parent)
@@ -60,6 +63,22 @@ internal sealed class WishPanel
 
         _info = new Label();
         box.AddChild(_info);
+
+        var srcRow = new HBoxContainer();
+        box.AddChild(srcRow);
+
+        var selfBtn = new Button();
+        selfBtn.Text = "本角色";
+        selfBtn.Pressed += () => SwitchSource(WishPoolSource.Character);
+        srcRow.AddChild(selfBtn);
+
+        _colorlessBtn = new Button();
+        _colorlessBtn.Pressed += () => SwitchSource(WishPoolSource.Colorless);
+        srcRow.AddChild(_colorlessBtn);
+
+        _othersBtn = new Button();
+        _othersBtn.Pressed += () => SwitchSource(WishPoolSource.Others);
+        srcRow.AddChild(_othersBtn);
 
         var scroll = new ScrollContainer();
         scroll.CustomMinimumSize = new Vector2(540, 300);
@@ -115,6 +134,54 @@ internal sealed class WishPanel
             RefreshInfo();
         };
         return button;
+    }
+
+    // ---------------------------------------------------------------- 池子切换
+
+    /// <summary>切到某个池子；没解锁的池子先收钱（每局一次）。</summary>
+    private async void SwitchSource(WishPoolSource source)
+    {
+        try
+        {
+            WishState state = WishStore.For(_player);
+            if (source == WishPoolSource.Colorless && !state.UnlockedColorless)
+            {
+                if (_player.Gold < WishMath.ColorlessUnlock)
+                {
+                    SetResult($"解锁无色牌要 {WishMath.ColorlessUnlock} 金，身上只有 {_player.Gold}");
+                    return;
+                }
+
+                await PlayerCmd.LoseGold((decimal)WishMath.ColorlessUnlock, _player, GoldLossType.Spent);
+                state.UnlockedColorless = true;
+                WishPersistence.Save();
+                Log.Info($"[WishRoulette] 本局解锁无色牌池（{WishMath.ColorlessUnlock} 金）");
+            }
+            else if (source == WishPoolSource.Others && !state.UnlockedOthers)
+            {
+                if (_player.Gold < WishMath.OthersUnlock)
+                {
+                    SetResult($"解锁其他角色要 {WishMath.OthersUnlock} 金，身上只有 {_player.Gold}");
+                    return;
+                }
+
+                await PlayerCmd.LoseGold((decimal)WishMath.OthersUnlock, _player, GoldLossType.Spent);
+                state.UnlockedOthers = true;
+                WishPersistence.Save();
+                Log.Info($"[WishRoulette] 本局解锁其他角色池（{WishMath.OthersUnlock} 金）");
+            }
+
+            _source = source;
+            _cards.Clear();
+            _cards.AddRange(WishPool.BuildFor(_player, source));
+            Log.Info($"[WishRoulette] 心愿池切成 {source}，{_cards.Count} 张");
+            RebuildCardList();
+            RefreshInfo();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 切池子出错：" + ex);
+        }
     }
 
     // ---------------------------------------------------------------- 心愿列表
@@ -194,6 +261,22 @@ internal sealed class WishPanel
             ? $"投钱 +{WishMath.GoldBonus}%（半价 {WishMath.GoldPrice(true)}×{state.GoldStacks + 1}）"
             : $"投钱 +{WishMath.GoldBonus}%（{WishMath.GoldPrice(false)}×{state.GoldStacks + 1}）";
         _goldButton.Disabled = state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks;
+
+        if (_colorlessBtn != null)
+        {
+            _colorlessBtn.Text = state.UnlockedColorless
+                ? "无色牌 ✓"
+                : $"无色牌（{WishMath.ColorlessUnlock} 金）";
+            _colorlessBtn.Disabled = state.RolledThisRestSite && _source != WishPoolSource.Colorless;
+        }
+
+        if (_othersBtn != null)
+        {
+            _othersBtn.Text = state.UnlockedOthers
+                ? "其他角色 ✓"
+                : $"其他角色（{WishMath.OthersUnlock} 金）";
+            _othersBtn.Disabled = state.RolledThisRestSite && _source != WishPoolSource.Others;
+        }
 
         _hpCheck.ButtonPressed = state.PayHp;
         _hpCheck.Text = $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";

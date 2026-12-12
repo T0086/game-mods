@@ -104,6 +104,12 @@ internal static class WishPersistence
                 state.WishedCardId = parts[1];
                 int.TryParse(parts[2], out state.Pity);
                 state.HalfPriceNext = parts[3] == "1";
+                if (parts.Length >= 6)
+                {
+                    state.UnlockedColorless = parts[4] == "1";
+                    state.UnlockedOthers = parts[5] == "1";
+                }
+
                 loaded++;
             }
 
@@ -133,6 +139,10 @@ internal static class WishPersistence
                   .Append(s.WishedCardId ?? string.Empty).Append('|')
                   .Append(s.Pity).Append('|')
                   .Append(s.HalfPriceNext ? '1' : '0')
+                  .Append('|')
+                  .Append(s.UnlockedColorless ? '1' : '0')
+                  .Append('|')
+                  .Append(s.UnlockedOthers ? '1' : '0')
                   .Append('\n');
             }
 

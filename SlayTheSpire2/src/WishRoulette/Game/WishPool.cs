@@ -1,14 +1,24 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Godot;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
-using WishRoulette.Core;
 
 namespace WishRoulette.Game;
+
+/// <summary>心愿牌从哪个池子里挑。</summary>
+internal enum WishPoolSource
+{
+    /// <summary>本角色卡池（免费）。</summary>
+    Character,
+
+    /// <summary>无色牌（每局第一次解锁要钱）。</summary>
+    Colorless,
+
+    /// <summary>其他角色（每局第一次解锁要钱，比无色贵）。</summary>
+    Others,
+}
 
 /// <summary>心愿牌的选取结果。</summary>
 internal sealed class WishCardOption
@@ -16,54 +26,136 @@ internal sealed class WishCardOption
     public string Id;
     public string Title;
     public CardModel Model;
+    public WishPoolSource Source;
 }
 
 /// <summary>
-/// 从本地玩家的角色卡池里取可选心愿牌。
-/// 目前只取本角色池（无色 / 其他角色留到「付费扩池」那一步）。
+/// 从游戏模型库里取可选心愿牌。
+///   Character 本角色（免费）
+///   Colorless 无色池（ModelDb 里 IsColorless 的池子）
+///   Others    其他角色的卡池
+/// 三档都排除基础牌、状态、诅咒、任务、衍生牌——许一张打不出来的牌没有意义。
 /// </summary>
 internal static class WishPool
 {
-    public static List<WishCardOption> BuildFor(Player player)
+    public static List<WishCardOption> BuildFor(Player player, WishPoolSource source)
     {
         var result = new List<WishCardOption>();
-        if (player?.Character?.CardPool == null)
+        if (player == null)
         {
             return result;
         }
 
-        foreach (CardModel card in player.Character.CardPool.AllCards)
+        switch (source)
         {
-            if (card == null)
-            {
-                continue;
-            }
+            case WishPoolSource.Character:
+                AddPool(player.Character?.CardPool, source, result);
+                break;
 
-            result.Add(new WishCardOption
-            {
-                Id = card.Id.ToString(),
-                Title = SafeTitle(card),
-                Model = card,
-            });
+            case WishPoolSource.Colorless:
+                foreach (CardPoolModel pool in ModelDb.AllCardPools)
+                {
+                    if (pool != null && pool.IsColorless)
+                    {
+                        AddPool(pool, source, result);
+                    }
+                }
+
+                break;
+
+            case WishPoolSource.Others:
+                string mine = player.Character?.Id.ToString() ?? string.Empty;
+                foreach (CharacterModel character in ModelDb.AllCharacters)
+                {
+                    if (character == null || character.Id.ToString() == mine)
+                    {
+                        continue;
+                    }
+
+                    AddPool(character.CardPool, source, result);
+                }
+
+                break;
         }
 
         result.Sort((a, b) => string.CompareOrdinal(a.Title, b.Title));
         return result;
     }
 
-    /// <summary>按心愿 id 在卡池里找回 CardModel。</summary>
+    private static void AddPool(CardPoolModel pool, WishPoolSource source, List<WishCardOption> into)
+    {
+        if (pool?.AllCards == null)
+        {
+            return;
+        }
+
+        foreach (CardModel card in pool.AllCards)
+        {
+            if (card == null || !IsWishable(card))
+            {
+                continue;
+            }
+
+            string id = card.Id.ToString();
+            if (into.Exists(o => o.Id == id))
+            {
+                continue;       // 无色池和角色池可能有重叠，去重
+            }
+
+            into.Add(new WishCardOption
+            {
+                Id = id,
+                Title = SafeTitle(card),
+                Model = card,
+                Source = source,
+            });
+        }
+    }
+
+    private static bool IsWishable(CardModel card)
+    {
+        switch (card.Rarity)
+        {
+            case CardRarity.Basic:
+            case CardRarity.Status:
+            case CardRarity.Curse:
+            case CardRarity.Quest:
+            case CardRarity.Token:
+            case CardRarity.None:
+                return false;
+        }
+
+        switch (card.Type)
+        {
+            case CardType.Status:
+            case CardType.Curse:
+            case CardType.Quest:
+            case CardType.None:
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>按 id 在三个池子里找牌（发奖励用）。</summary>
     public static CardModel FindCard(Player player, string id)
     {
-        if (player?.Character?.CardPool == null || string.IsNullOrEmpty(id))
+        if (player == null || string.IsNullOrEmpty(id))
         {
             return null;
         }
 
-        foreach (CardModel card in player.Character.CardPool.AllCards)
+        foreach (WishPoolSource source in new[]
+                 {
+                     WishPoolSource.Character, WishPoolSource.Colorless, WishPoolSource.Others,
+                 })
         {
-            if (card != null && card.Id.ToString() == id)
+            foreach (WishCardOption option in BuildFor(player, source))
             {
-                return card;
+                if (option.Id == id)
+                {
+                    return option.Model;
+                }
             }
         }
 
@@ -74,7 +166,7 @@ internal static class WishPool
     {
         try
         {
-            return card.Title?.ToString() ?? card.Id.ToString();
+            return string.IsNullOrEmpty(card.Title) ? card.Id.ToString() : card.Title;
         }
         catch (Exception)
         {

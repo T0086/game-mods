@@ -36,6 +36,12 @@ internal sealed class WishState
     /// <summary>本次火堆是否打算扣血上限。</summary>
     public bool PayMaxHp;
 
+    /// <summary>本局是否已经解锁无色牌池。</summary>
+    public bool UnlockedColorless;
+
+    /// <summary>本局是否已经解锁其他角色池。</summary>
+    public bool UnlockedOthers;
+
     /// <summary>新火堆时清掉「这次怎么抽」的选择，心愿与愿力保留。</summary>
     public void ResetForNewRestSite()
     {

@@ -54,6 +54,12 @@ public static class WishMath
     /// <summary>安慰奖回血的百分比。</summary>
     public const int HealPercent = 5;
 
+    /// <summary>解锁无色牌池要多少钱（每局一次）。</summary>
+    public const int ColorlessUnlock = 100;
+
+    /// <summary>解锁其他角色池要多少钱（每局一次）。</summary>
+    public const int OthersUnlock = 150;
+
     /// <summary>
     /// 这一次的中奖率。所有分量都夹在 [0, CapChance] 里，调用方不需要再夹。
     /// </summary>
