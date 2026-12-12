@@ -4,7 +4,8 @@
 |---|---|---|---|
 | MapRoute | `src/MapRoute/` | 地图上画所有并列最优路线 + 商人删牌便宜 | 已实机验证（v0.5.0） |
 | Wish Roulette | `src/WishRoulette/` | 火堆许愿轮盘：心愿牌 + 投入提概率 + 安慰奖 + 愿力 | 单人全部实机验证（v1.1.0）；**多人未验** |
-| Multiplayer Sl | `src/MultiplayerSl/` | 多人局内存档快照 + 暂停菜单「SL：回到进房间前」 | 快照与启动还原实机验证（v1.0.0）；**多人局内未验** |
+| Multiplayer Sl | `src/MultiplayerSl/` | 多人局内存档快照 + 暂停菜单「多人S&L」 | 快照与启动还原实机验证（v1.1.0）；**多人局内未验** |
+| Multiplayer Slots | `src/MultiplayerSlots/` | 多人存档槽：存/列/载/删，入口在主菜单多人模式 | 存/列/载/删实机验证（v0.3.0）；**多人局自动入槽未验** |
 
 下面这份是 MapRoute 的说明；WishRoulette 的在 [src/WishRoulette/README.md](src/WishRoulette/README.md)。
 
