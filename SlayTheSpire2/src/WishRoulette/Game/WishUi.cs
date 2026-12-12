@@ -4,6 +4,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 
 namespace WishRoulette.Game;
 
@@ -133,6 +134,25 @@ internal static class HideOnRewardsShown
 
 [HarmonyPatch(typeof(NRewardsScreen), nameof(NRewardsScreen.AfterOverlayHidden))]
 internal static class RestoreOnRewardsHidden
+{
+    private static void Postfix()
+    {
+        WishUi.RestoreAfterOverlay();
+    }
+}
+
+/// <summary>「选择一张牌」那个界面也是覆盖层，同样会把我们的面板盖在下面变成糊字。</summary>
+[HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.AfterOverlayShown))]
+internal static class HideOnCardSelectShown
+{
+    private static void Postfix()
+    {
+        WishUi.HideForOverlay();
+    }
+}
+
+[HarmonyPatch(typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.AfterOverlayHidden))]
+internal static class RestoreOnCardSelectHidden
 {
     private static void Postfix()
     {
