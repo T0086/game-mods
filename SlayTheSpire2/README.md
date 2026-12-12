@@ -3,7 +3,7 @@
 | mod | 在哪 | 做什么 | 状态 |
 |---|---|---|---|
 | MapRoute | `src/MapRoute/` | 地图上画所有并列最优路线 + 商人删牌便宜 | 已实机验证（v0.5.0） |
-| Wish Roulette | `src/WishRoulette/` | 火堆许愿轮盘：心愿牌 + 投入提概率 + 安慰奖 + 愿力 | 编译通过，**未实机验证**（v0.5.1 prerelease） |
+| Wish Roulette | `src/WishRoulette/` | 火堆许愿轮盘：心愿牌 + 投入提概率 + 安慰奖 + 愿力 + 局内 SL | 单人全部实机验证（v1.0.1）；**多人未验** |
 
 下面这份是 MapRoute 的说明；WishRoulette 的在 [src/WishRoulette/README.md](src/WishRoulette/README.md)。
 
