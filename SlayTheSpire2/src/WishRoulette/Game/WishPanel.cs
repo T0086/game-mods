@@ -562,6 +562,89 @@ internal sealed class WishPanel
         return raw;
     }
 
+    private void FillDescription(string text)
+    {
+        _wishDesc.Clear();
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        Texture2D icon = TryGetEnergyTexture();
+        string[] parts = text.Split('\u0001');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i > 0 && icon != null)
+            {
+                _wishDesc.AddImage(icon, 18, 18);
+            }
+
+            if (!string.IsNullOrEmpty(parts[i]))
+            {
+                _wishDesc.AppendText(parts[i]);
+            }
+        }
+    }
+
+    private Texture2D TryGetEnergyTexture()
+    {
+        try
+        {
+            return FindTexture(_player?.Character, "energy") ?? FindTexture(_player, "energy");
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static Texture2D FindTexture(object obj, string keyword)
+    {
+        if (obj == null)
+        {
+            return null;
+        }
+
+        const System.Reflection.BindingFlags F =
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+        foreach (System.Reflection.PropertyInfo p in obj.GetType().GetProperties(F))
+        {
+            if (p.GetIndexParameters().Length != 0 || !typeof(Texture2D).IsAssignableFrom(p.PropertyType))
+            {
+                continue;
+            }
+
+            if (p.Name.ToLowerInvariant().Contains(keyword))
+            {
+                Texture2D v = p.GetValue(obj) as Texture2D;
+                if (v != null)
+                {
+                    return v;
+                }
+            }
+        }
+
+        foreach (System.Reflection.FieldInfo f in obj.GetType().GetFields(F))
+        {
+            if (!typeof(Texture2D).IsAssignableFrom(f.FieldType))
+            {
+                continue;
+            }
+
+            if (f.Name.ToLowerInvariant().Contains(keyword))
+            {
+                Texture2D v = f.GetValue(obj) as Texture2D;
+                if (v != null)
+                {
+                    return v;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static string InlineIconsToBbcode(string s)
     {
         if (string.IsNullOrEmpty(s))
@@ -681,7 +764,7 @@ internal sealed class WishPanel
                      $"这次概率：{CurrentChance(state)}%" +
                      (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
 
-        _wishDesc.Text = DescribeWish(string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId);
+        FillDescription(DescribeWish(string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId));
         if (_cardArt != null)
         {
             string artId = string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId;
@@ -818,8 +901,8 @@ internal sealed class WishPanel
         }
 
         // 能量图标是 SmartFormat 的行内图，Label 里画不出来，直接去掉（前面的数字还在，读起来就是「0费攻击牌」）
-        string energyIcon = EnergyIconBbcode();
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", energyIcon);
+        // 能量图标不是贴图路径，是角色资源里的 Texture2D；这里留标记，渲染时插图片
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", "\u0001");
         // 其它行内图标（星辰、能量球之类）画不出图，用一个符号占位，别让句子变成「获得。」
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(][^{}()]*Icons\([^{}]*\)[})]", "✦");
         // 没绑定上的动态变量（mod 卡的变量名不固定）用 ? 代替，别再吐出「:diff()」这种噪声
