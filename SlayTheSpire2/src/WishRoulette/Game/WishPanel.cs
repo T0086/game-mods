@@ -521,6 +521,7 @@ internal sealed class WishPanel
             var rng = new Random(System.Environment.TickCount ^ (int)_player.NetId);
             bool hit = WishMath.Hit(chance, rng);
             state.RolledThisRestSite = true;
+            state.LastRolledKey = WishStore.CurrentKey;   // 记到火堆头上，读档回来不给第二次
 
             if (hit)
             {

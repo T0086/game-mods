@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace WishRoulette.Game;
 
@@ -41,6 +43,9 @@ internal sealed class WishState
 
     /// <summary>本局是否已经解锁其他角色池。</summary>
     public bool UnlockedOthers;
+
+    /// <summary>上一次抽奖发生在哪个火堆（act:col:row）。用它保证「每个火堆一次」不会被读档绕过。</summary>
+    public string LastRolledKey = string.Empty;
 
     /// <summary>新火堆时清掉「这次怎么抽」的选择，心愿与愿力保留。</summary>
     public void ResetForNewRestSite()
@@ -101,12 +106,34 @@ internal static class WishStore
     /// <summary>给持久化用的只读视图。</summary>
     public static IReadOnlyDictionary<ulong, WishState> All() => ByPlayer;
 
-    /// <summary>新火堆：把本次的选择清掉（心愿、愿力、半价都保留）。</summary>
-    public static void OnRestSiteEntered()
+    /// <summary>当前火堆的标识（换局/换房间都会变）。</summary>
+    public static string CurrentKey = string.Empty;
+
+    /// <summary>从 runState 算火堆标识：幕号 + 地图点坐标。</summary>
+    public static string KeyOf(IRunState run)
     {
+        if (run == null)
+        {
+            return string.Empty;
+        }
+
+        MapPoint point = run.CurrentMapPoint;
+        return point == null
+            ? $"{run.CurrentActIndex}:?"
+            : $"{run.CurrentActIndex}:{point.coord.col}:{point.coord.row}";
+    }
+
+    /// <summary>新火堆：把本次的选择清掉（心愿、愿力、半价都保留），并按火堆标识恢复「已抽过」。</summary>
+    public static void OnRestSiteEntered(string key)
+    {
+        CurrentKey = key ?? string.Empty;
         foreach (WishState state in ByPlayer.Values)
         {
             state.ResetForNewRestSite();
+            if (CurrentKey.Length > 0 && state.LastRolledKey == CurrentKey)
+            {
+                state.RolledThisRestSite = true;   // 这个火堆已经抽过，读档回来也不给第二次
+            }
         }
     }
 }

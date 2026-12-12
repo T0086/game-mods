@@ -73,7 +73,7 @@ internal static class RestSiteUiHook
 
             WishStore.EnsureRun(me.RunState);
             WishPersistence.EnsureLoaded(me.RunState);
-            WishStore.OnRestSiteEntered();
+            WishStore.OnRestSiteEntered(WishStore.KeyOf(Shared.CurrentRun));
 
             // 面板放高层 CanvasLayer，保证在房间 UI 之上
             var layer = new CanvasLayer();
