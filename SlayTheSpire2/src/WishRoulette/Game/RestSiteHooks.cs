@@ -79,6 +79,8 @@ internal static class RestSiteUiHook
             panel.AttachTo(host);
 
             // 优先用游戏自己的火堆选项按钮：和「休息 / 锻造」同一套场景，样式完全一致。
+            // 先把「许愿」的名字/说明并进词条表，否则界面会显示 OPTION_WishRoulette.*
+            WishLoc.Ensure();
             Control entry = TryCreateNativeEntry(me) ?? panel.CreateEntryButton();
             entry.Name = "WishRouletteEntry";
 
