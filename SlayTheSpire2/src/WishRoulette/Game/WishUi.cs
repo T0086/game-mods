@@ -20,6 +20,9 @@ internal static class WishUi
     public static Control Host;
     public static Control Entry;
 
+    /// <summary>被覆盖层藏起来之前，面板是不是开着——收回来时照原样恢复。</summary>
+    private static bool _panelWasVisible;
+
     private static Texture2D _jackpotPortrait;
     private static bool _portraitLooked;
 
@@ -29,6 +32,7 @@ internal static class WishUi
         {
             if (Host != null && Host.IsInsideTree())
             {
+                _panelWasVisible = Host.Visible;
                 Host.Visible = false;
             }
 
@@ -47,10 +51,16 @@ internal static class WishUi
     {
         try
         {
-            // 面板不自动弹回来（抽完就该收着），只把入口按钮放出来
             if (Entry != null && Entry.IsInsideTree())
             {
                 Entry.Visible = true;
+            }
+
+            // 面板恢复成「被藏起来之前那样」：本来是关的就别自己弹出来，
+            // 本来是开的（比如点了自测、奖励界面又盖上来）就还回来。
+            if (Host != null && Host.IsInsideTree())
+            {
+                Host.Visible = _panelWasVisible;
             }
         }
         catch (Exception ex)

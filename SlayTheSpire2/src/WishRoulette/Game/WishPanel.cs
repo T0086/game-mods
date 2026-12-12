@@ -154,6 +154,13 @@ internal sealed class WishPanel
         close.Pressed += () => _root.Visible = false;
         row.AddChild(close);
 
+        // 自测：不消耗抽奖机会，直接把心愿牌发出去。抽中最高 85%，靠运气等不现实，
+        // 这条链路必须能单独验。（键盘热键在自动注入下测不到，所以做成按钮）
+        var selfTest = new Button();
+        selfTest.Text = "自测发心愿牌";
+        selfTest.Pressed += () => WishSelfTest.Run();
+        row.AddChild(selfTest);
+
         _result = new Label();
         box.AddChild(_result);
 
