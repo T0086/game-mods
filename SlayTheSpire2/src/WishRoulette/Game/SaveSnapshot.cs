@@ -103,9 +103,10 @@ internal static class SaveSnapshot
     }
 }
 
-/// <summary>F8 = 手动拍快照，F9 = 还原最近一次快照。</summary>
+/// <summary>F7 = 开关心愿面板（兜底，按钮画不出来时也能用）；F8 = 手动拍快照；F9 = 还原最近一次快照。</summary>
 internal sealed class SlHotkeyNode : Node
 {
+    private bool _f7Down;
     private bool _f8Down;
     private bool _f9Down;
 
@@ -113,6 +114,14 @@ internal sealed class SlHotkeyNode : Node
     {
         try
         {
+            bool f7 = Input.IsKeyPressed(Key.F7);
+            if (f7 && !_f7Down)
+            {
+                WishPanel.ToggleCurrent();
+            }
+
+            _f7Down = f7;
+
             bool f8 = Input.IsKeyPressed(Key.F8);
             if (f8 && !_f8Down)
             {

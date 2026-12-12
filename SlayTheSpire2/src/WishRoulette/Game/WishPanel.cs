@@ -44,14 +44,39 @@ internal sealed class WishPanel
         _cards = WishPool.BuildFor(player, _source);
     }
 
+    /// <summary>当前火堆上那一个面板（F7 兜底开合用）。</summary>
+    public static WishPanel Current { get; private set; }
+
+    /// <summary>F7：不管按钮画没画出来，都能把面板翻出来。</summary>
+    public static void ToggleCurrent()
+    {
+        if (Current?._root == null)
+        {
+            return;
+        }
+
+        Current._root.Visible = !Current._root.Visible;
+        Current.RefreshInfo();
+        Log.Info($"[WishRoulette] F7 切换面板 → {(Current._root.Visible ? "开" : "关")}");
+    }
+
     public void AttachTo(Control parent)
     {
         _root = new PanelContainer();
         _root.Name = "WishRoulettePanel";
         _root.Visible = false;
-        _root.SetAnchorsPreset(Control.LayoutPreset.Center);
-        _root.Position = new Vector2(280, 60);
-        _root.CustomMinimumSize = new Vector2(560, 520);
+
+        // 用 TopLeft 锚点 + 明确的像素位置。之前用 Center 锚点再给 Position，
+        // Position 变成了「相对锚点的偏移」，面板直接跑到右下角外面去了（实机截图确认）。
+        Vector2 viewport = parent.GetViewportRect().Size;
+        const float panelW = 560f;
+        const float panelH = 520f;
+        _root.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
+        _root.Position = new Vector2(
+            Math.Max(20f, viewport.X - panelW - 60f),
+            Math.Max(20f, (viewport.Y - panelH) * 0.5f));
+        _root.Size = new Vector2(panelW, panelH);
+        _root.CustomMinimumSize = new Vector2(panelW, panelH);
         parent.AddChild(_root);
 
         var box = new VBoxContainer();
@@ -120,6 +145,7 @@ internal sealed class WishPanel
         _result = new Label();
         box.AddChild(_result);
 
+        Current = this;
         RebuildCardList();
         RefreshInfo();
     }
@@ -128,6 +154,20 @@ internal sealed class WishPanel
     {
         var button = new Button();
         button.Text = "许愿";
+
+        // 用「大奖」那张卡的立绘当图标，让它看起来像火堆上的另一个选项，而不是一条灰条
+        Texture2D portrait = WishUi.JackpotPortrait();
+        if (portrait != null)
+        {
+            button.Icon = portrait;
+            button.ExpandIcon = true;
+            button.VerticalIconAlignment = VerticalAlignment.Top;
+        }
+
+        button.Alignment = HorizontalAlignment.Center;
+        button.CustomMinimumSize = new Vector2(170, 210);
+        button.AddThemeConstantOverride("icon_max_width", 120);
+
         button.Pressed += () =>
         {
             _root.Visible = !_root.Visible;
@@ -385,6 +425,13 @@ internal sealed class WishPanel
                 state.Pity = WishMath.AfterHit(state.Pity);
                 SetResult($"中了！（{chance}%）");
                 Log.Info($"[WishRoulette] 抽中 {state.WishedCardId}（{chance}%），立刻开奖励界面");
+
+                // 先把自己这块面板收起来：奖励界面是叠在上面的，我们这个 CanvasLayer 在最上层，
+                // 不收起来会挡住点牌/跳过
+                if (_root != null)
+                {
+                    _root.Visible = false;
+                }
 
                 CardModel card = WishPool.FindCard(_player, state.WishedCardId);
                 if (card != null)

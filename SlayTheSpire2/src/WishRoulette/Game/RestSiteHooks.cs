@@ -72,9 +72,14 @@ internal static class RestSiteUiHook
             host.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             host.MouseFilter = Control.MouseFilterEnum.Ignore;
             layer.AddChild(host);
+            WishUi.Host = host;
 
             var panel = new WishPanel(me);
             panel.AttachTo(host);
+
+            var hotkeys = new SlHotkeyNode();
+            hotkeys.Name = "SlHotkey";
+            layer.AddChild(hotkeys);
             Button entry = panel.CreateEntryButton();
             entry.Name = "WishRouletteEntry";
 
@@ -83,9 +88,9 @@ internal static class RestSiteUiHook
             if (choices != null)
             {
                 entry.Position = NextSlotPosition(choices);
-                entry.Size = new Vector2(190, 64);
-                entry.ZIndex = 50;
+                entry.Size = new Vector2(170, 210);
                 choices.AddChild(entry);
+                WishUi.Entry = entry;
 
                 Log.Info($"[WishRoulette] 许愿按钮放进 ChoicesContainer，位置 {entry.Position}，" +
                          $"容器里原有 {choices.GetChildCount() - 1} 个选项");
@@ -102,6 +107,10 @@ internal static class RestSiteUiHook
 
             Log.Info($"[WishRoulette] 火堆入口已挂上（玩家 net={me.NetId}，" +
                      $"房间尺寸 {__instance.Size.X}x{__instance.Size.Y}）");
+
+            // 下一帧再报一次按钮的真实屏幕矩形：容器可能接管布局、也可能把它挤出可视区，
+            // 只有布局跑完之后拿到的 rect 才是玩家真正看到的位置。
+            _ = LogButtonRectNextFrame(entry);
         }
         catch (Exception ex)
         {
@@ -125,7 +134,41 @@ internal static class RestSiteUiHook
             }
         }
 
-        return any ? new Vector2(maxX + 40f, y) : new Vector2(400f, 140f);
+        // y 可能是 -1（容器里的卡是按锚点摆的，Position 不代表可视坐标），
+        // 直接照抄会让按钮贴到容器顶边甚至外面；夹一个下限，保证在火堆画面里看得见。
+        if (!any)
+        {
+            return new Vector2(400f, 160f);
+        }
+
+        return new Vector2(maxX + 40f, Math.Max(160f, y));
+    }
+
+    private static async System.Threading.Tasks.Task LogButtonRectNextFrame(Button entry)
+    {
+        try
+        {
+            if (entry == null || !entry.IsInsideTree())
+            {
+                return;
+            }
+
+            await entry.ToSignal(entry.GetTree(), SceneTree.SignalName.ProcessFrame);
+            await entry.ToSignal(entry.GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!entry.IsInsideTree())
+            {
+                return;
+            }
+
+            Rect2 rect = entry.GetGlobalRect();
+            bool onScreen = rect.Size.X > 0 && rect.Size.Y > 0;
+            Log.Info($"[WishRoulette] 许愿按钮 rect={rect.Position.X},{rect.Position.Y} {rect.Size.X}x{rect.Size.Y}" +
+                     (onScreen ? string.Empty : "（尺寸为 0，可能没画出来）"));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 报按钮位置出错：" + ex.Message);
+        }
     }
 
     private static Player SafeLocalPlayer()

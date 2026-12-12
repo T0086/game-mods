@@ -51,12 +51,26 @@ internal static class WishPersistence
                 return null;
             }
 
-            return Directory.GetDirectories(root)
-                .SelectMany(id => Directory.GetDirectories(id, "profile*", SearchOption.AllDirectories)
-                    .Where(p => string.Equals(Path.GetFileName(p), "saves", StringComparison.OrdinalIgnoreCase)
-                                || string.Equals(Path.GetFileName(Path.GetDirectoryName(p)), "saves", StringComparison.OrdinalIgnoreCase))
-                    .Select(p => string.Equals(Path.GetFileName(p), "saves", StringComparison.OrdinalIgnoreCase) ? p : Path.GetDirectoryName(p)))
-                .Where(Directory.Exists)
+            // 真实结构：steam\<steamid>\{modded|vanilla}\profileN\saves
+            // 之前用 AllDirectories + 一堆过滤去猜，猜不中（日志里「存档目录：没找到」就是这个）；
+            // 现在按已知的三层摊开找，最后按写入时间取最近的一个。
+            var candidates = new List<string>();
+            foreach (string idDir in Directory.GetDirectories(root))
+            {
+                foreach (string branch in Directory.GetDirectories(idDir))
+                {
+                    foreach (string profile in Directory.GetDirectories(branch, "profile*"))
+                    {
+                        string saves = Path.Combine(profile, "saves");
+                        if (Directory.Exists(saves))
+                        {
+                            candidates.Add(saves);
+                        }
+                    }
+                }
+            }
+
+            return candidates
                 .OrderByDescending(Directory.GetLastWriteTimeUtc)
                 .FirstOrDefault();
         }
