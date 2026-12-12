@@ -751,6 +751,29 @@ internal sealed class WishPanel
         }
     }
 
+    /// <summary>
+    /// 玩家这一格的能量图标（卡面「0 🔵 费」中间那颗）。游戏把它当行内图，
+    /// 这里按角色 id 拼贴图路径，存在就插 BBCode，不存在就留空。
+    /// </summary>
+    private string EnergyIconBbcode()
+    {
+        try
+        {
+            string id = _player?.Character?.Id.ToString()?.ToLowerInvariant();
+            if (string.IsNullOrEmpty(id))
+            {
+                return string.Empty;
+            }
+
+            string path = $"res://images/packed/sprite_fonts/{id}_energy_icon.png";
+            return ResourceLoader.Exists(path) ? $"[img]{path}[/img]" : string.Empty;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
+
     private string DescribeWish(string id)
     {
         if (string.IsNullOrEmpty(id))
@@ -795,7 +818,8 @@ internal sealed class WishPanel
         }
 
         // 能量图标是 SmartFormat 的行内图，Label 里画不出来，直接去掉（前面的数字还在，读起来就是「0费攻击牌」）
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", string.Empty);
+        string energyIcon = EnergyIconBbcode();
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", energyIcon);
         // 其它行内图标（星辰、能量球之类）画不出图，用一个符号占位，别让句子变成「获得。」
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(][^{}()]*Icons\([^{}]*\)[})]", "✦");
         // 没绑定上的动态变量（mod 卡的变量名不固定）用 ? 代替，别再吐出「:diff()」这种噪声
