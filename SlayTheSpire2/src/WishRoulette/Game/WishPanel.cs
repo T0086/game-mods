@@ -78,14 +78,14 @@ internal sealed class WishPanel
         // 用 TopLeft 锚点 + 明确的像素位置。之前用 Center 锚点再给 Position，
         // Position 变成了「相对锚点的偏移」，面板直接跑到右下角外面去了（实机截图确认）。
         Vector2 viewport = parent.GetViewportRect().Size;
-        const float panelW = 560f;
-        const float panelH = 520f;
+        const float panelW = 980f;
+        const float panelH = 640f;
         _root.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
         // 放在最右边、贴着入口按钮的右侧：入口按钮实测在 x≈1221..1391，
         // 面板从 1400 起就不会压到它（上一版 1300 起，字叠字了）。
         _root.Position = new Vector2(
-            Math.Max(20f, viewport.X - panelW - 20f),
-            120f);
+            Math.Max(20f, viewport.X - panelW - 30f),
+            90f);
         _root.Size = new Vector2(panelW, panelH);
         _root.CustomMinimumSize = new Vector2(panelW, panelH);
         parent.AddChild(_root);
@@ -117,12 +117,14 @@ internal sealed class WishPanel
         srcRow.AddChild(_othersBtn);
 
         var scroll = new ScrollContainer();
-        scroll.CustomMinimumSize = new Vector2(540, 300);
+        scroll.CustomMinimumSize = new Vector2(940, 380);
         box.AddChild(scroll);
 
         _cardList = new GridContainer();
-        _cardList.Columns = 2;
-        _cardList.CustomMinimumSize = new Vector2(520, 0);
+        _cardList.Columns = 5;
+        _cardList.AddThemeConstantOverride("h_separation", 10);
+        _cardList.AddThemeConstantOverride("v_separation", 10);
+        _cardList.CustomMinimumSize = new Vector2(920, 0);
         scroll.AddChild(_cardList);
 
         var invest = new HBoxContainer();
@@ -337,13 +339,35 @@ internal sealed class WishPanel
         WishState state = WishStore.For(_player);
         foreach (WishCardOption option in _cards)
         {
+            // 卡面按钮：立绘图 + 牌名，稀有度用字色区分，接近游戏里的卡
             var button = new Button();
-            button.Text = $"{option.Title}　[{option.Tag}]";
-            button.Alignment = HorizontalAlignment.Left;
-            button.CustomMinimumSize = new Vector2(250, 0);
+            button.Text = $"{option.Title} [{option.Tag}]";
+            button.Alignment = HorizontalAlignment.Center;
+            button.CustomMinimumSize = new Vector2(168, 208);
+            button.AddThemeConstantOverride("icon_max_width", 150);
+            button.AddThemeColorOverride("font_color", RarityColor(option.Model));
+            if (option.Model != null)
+            {
+                try
+                {
+                    Texture2D portrait = option.Model.Portrait;
+                    if (portrait != null)
+                    {
+                        button.Icon = portrait;
+                        button.ExpandIcon = true;
+                        button.VerticalIconAlignment = VerticalAlignment.Top;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"[WishRoulette] 取 {option.Id} 立绘失败：{ex.Message}");
+                }
+            }
+
             if (state.WishedCardId == option.Id)
             {
-                button.Text = "★ " + button.Text;
+                button.Text = $"★ {option.Title} [{option.Tag}]";
+                button.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.3f));
             }
 
             string id = option.Id;
@@ -573,6 +597,25 @@ internal sealed class WishPanel
         {
             Log.Error("[WishRoulette] 抽奖出错：" + ex);
             SetResult("抽奖出错，看日志");
+        }
+    }
+
+    /// <summary>稀有度配色，和游戏里卡牌的边框色调对齐。</summary>
+    private static Color RarityColor(CardModel card)
+    {
+        if (card == null)
+        {
+            return new Color(0.85f, 0.85f, 0.85f);
+        }
+
+        switch (card.Rarity)
+        {
+            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Common: return new Color(0.85f, 0.85f, 0.85f);
+            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Uncommon: return new Color(0.45f, 0.75f, 1f);
+            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Rare: return new Color(1f, 0.8f, 0.25f);
+            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Ancient: return new Color(0.85f, 0.5f, 1f);
+            case MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Event: return new Color(0.5f, 0.95f, 0.6f);
+            default: return new Color(0.9f, 0.9f, 0.9f);
         }
     }
 
