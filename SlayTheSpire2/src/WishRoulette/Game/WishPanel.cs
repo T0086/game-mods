@@ -232,10 +232,36 @@ internal sealed class WishPanel
         RefreshInfo();
     }
 
-    private static readonly AccessTools.FieldRef<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int> MaxHpRef =
-        AccessTools.FieldRefAccess<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int>("_maxHp");
+    private static AccessTools.FieldRef<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int> _maxHpRef;
+    private static bool _maxHpRefLooked;
 
-    private static ref int MaxHpOf(MegaCrit.Sts2.Core.Entities.Creatures.Creature creature) => ref MaxHpRef(creature);
+    /// <summary>
+    /// 改血上限。游戏没暴露公开 setter，只能写私有字段；拿不到就在日志里说一声、这次不扣，
+    /// 不抛异常（抛出去整次抽奖就废了）。
+    /// </summary>
+    private static bool SetMaxHp(MegaCrit.Sts2.Core.Entities.Creatures.Creature creature, int value)
+    {
+        if (!_maxHpRefLooked)
+        {
+            _maxHpRefLooked = true;
+            try
+            {
+                _maxHpRef = AccessTools.FieldRefAccess<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int>("_maxHp");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[WishRoulette] 拿不到 Creature._maxHp：" + ex.Message);
+            }
+        }
+
+        if (_maxHpRef == null)
+        {
+            return false;
+        }
+
+        _maxHpRef(creature) = value;
+        return true;
+    }
 
     private static int HpCostNow(Player player)
     {
@@ -335,7 +361,10 @@ internal sealed class WishPanel
             if (state.PayMaxHp)
             {
                 int newMax = Math.Max(1, (_player.Creature?.MaxHp ?? 1) - WishMath.MaxHpCost);
-                MaxHpOf(_player.Creature) = newMax;
+                if (!SetMaxHp(_player.Creature, newMax))
+                {
+                    SetResult("血上限这一项暂时改不了（看日志）");
+                }
                 if ((_player.Creature?.CurrentHp ?? 0) > newMax)
                 {
                     await CreatureCmd.SetCurrentHp(_player.Creature, newMax);
@@ -361,8 +390,10 @@ internal sealed class WishPanel
                 if (card != null)
                 {
                     CardCreationOptions options = CardCreationOptions.ForRoom(_player, RoomType.Monster);
+                    // 池子里那张是「模板」，必须 ToMutable 才能进牌堆；否则拿到的是全局原型，
+                    // 升级/附魔会改到模型库上（跨局、跨玩家的脏数据）
                     var reward = new CardReward(
-                        new List<CardModel> { card },
+                        new List<CardModel> { card.ToMutable() },
                         CardCreationSource.Other,
                         _player,
                         options);
