@@ -472,6 +472,96 @@ internal sealed class WishPanel
     /// 游戏的行内图在文本里就是 res:// 贴图路径（有时包在 &lt;img src="..."&gt; 里）。
     /// 包成 BBCode 交给 RichTextLabel 画——这就是官方那条路，不用一张张画图标。
     /// </summary>
+    private static string ResolvePlaceholders(string s, MegaCrit.Sts2.Core.Models.CardModel card)
+    {
+        if (string.IsNullOrEmpty(s) || s.IndexOf('\u300a') < 0)
+        {
+            return s;
+        }
+
+        return System.Text.RegularExpressions.Regex.Replace(s, "\u300a(\\w+)\u300b", m =>
+        {
+            try
+            {
+                object v = LookupDynamic(card.DynamicVars, m.Groups[1].Value);
+                return v != null ? v.ToString() : "?";
+            }
+            catch (Exception)
+            {
+                return "?";
+            }
+        });
+    }
+
+    private static object LookupDynamic(object set, string name)
+    {
+        if (set == null)
+        {
+            return null;
+        }
+
+        Type t = set.GetType();
+        object raw = null;
+
+        System.Reflection.PropertyInfo idx = t.GetProperty("Item", new[] { typeof(string) });
+        if (idx != null)
+        {
+            raw = idx.GetValue(set, new object[] { name });
+        }
+
+        if (raw == null && set is System.Collections.IDictionary dict)
+        {
+            foreach (object k in dict.Keys)
+            {
+                if (string.Equals(k as string, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    raw = dict[k];
+                    break;
+                }
+            }
+        }
+
+        if (raw == null)
+        {
+            System.Reflection.PropertyInfo p = t.GetProperty(name,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                raw = p.GetValue(set);
+            }
+        }
+
+        if (raw == null)
+        {
+            System.Reflection.FieldInfo f = t.GetField(name,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase);
+            if (f != null)
+            {
+                raw = f.GetValue(set);
+            }
+        }
+
+        if (raw == null)
+        {
+            return null;
+        }
+
+        foreach (string n in new[] { "Value", "BaseValue", "IntValue", "Amount" })
+        {
+            System.Reflection.PropertyInfo p = raw.GetType().GetProperty(n);
+            if (p != null)
+            {
+                object v = p.GetValue(raw);
+                if (v is int || v is long || v is decimal || v is double)
+                {
+                    return v;
+                }
+            }
+        }
+
+        return raw;
+    }
+
     private static string InlineIconsToBbcode(string s)
     {
         if (string.IsNullOrEmpty(s))
@@ -709,13 +799,14 @@ internal sealed class WishPanel
         // 其它行内图标（星辰、能量球之类）画不出图，用一个符号占位，别让句子变成「获得。」
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(][^{}()]*Icons\([^{}]*\)[})]", "✦");
         // 没绑定上的动态变量（mod 卡的变量名不固定）用 ? 代替，别再吐出「:diff()」这种噪声
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[({][A-Za-z][\w]*:diff\(\)[})]", "?");
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[({]([A-Za-z][\w]*):diff\(\)[})]", "\u300a$1\u300b");
 
         // 只去富文本标签，保留真实数值；同时清掉 res:// 贴图路径和 <img> 这类标记
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"<[^>]*>", string.Empty);
         // 先把游戏富文本标签清掉，最后再把贴图路径包成 BBCode（顺序反了 [img] 会被当标签删掉）
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\[/?[a-zA-Z][^\]]*\]", string.Empty);
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\s+", " ").Trim();
+        desc = ResolvePlaceholders(desc, card);
         desc = InlineIconsToBbcode(desc);
 
         return string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";
