@@ -16,7 +16,7 @@ namespace MultiplayerSlots;
 public static class ModEntry
 {
     public const string ModId = "MultiplayerSlots";
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
 
     public static void Initialize()
     {
@@ -94,7 +94,8 @@ internal static class CaptureMultiplayerSave
 }
 
 /// <summary>
-/// 主菜单「多人模式」里多一个入口：直接在「载入多人存档」按钮所在的那一列加一个按钮。
+/// 主菜单「多人模式」里多一个入口：复制游戏自己的 NSubmenuButton（就是「创建 / 加入」那种卡），
+/// 文案改成「多人存档槽」，点开槽位面板。复制出来的节点不会带上原按钮连到子菜单的信号。
 /// </summary>
 [HarmonyPatch(typeof(NMultiplayerSubmenu), "_Ready")]
 internal static class MultiplayerSubmenuSlotsButton
@@ -112,36 +113,82 @@ internal static class MultiplayerSubmenuSlotsButton
             }
 
             Node load = LoadButtonRef(__instance);
-            Node container = load?.GetParent();
-            if (container == null)
+            Node container = __instance.GetNodeOrNull<Control>("ButtonContainer") ?? load?.GetParent();
+            if (load == null || container == null)
             {
                 Log.Info("[MultiplayerSlots] 多人子菜单里没找到按钮容器");
                 return;
             }
 
-            var button = new Button();
-            button.Name = "MultiplayerSlotsButton";
-            button.Text = "多人存档槽";
-            button.CustomMinimumSize = new Vector2(0, 56);
-            button.Theme = __instance.Theme;
-            button.Pressed += () =>
+            var button = load.Duplicate() as NSubmenuButton;
+            if (button == null)
             {
-                try
-                {
-                    SlotsPanel.Toggle(__instance);
-                }
-                catch (Exception ex)
-                {
-                    Log.Error("[MultiplayerSlots] 打开槽位面板出错：" + ex);
-                }
-            };
+                Log.Info("[MultiplayerSlots] 复制 NSubmenuButton 失败");
+                return;
+            }
 
+            button.Name = "MultiplayerSlotsButton";
+            button.Visible = true;
             container.AddChild(button);
-            Log.Info("[MultiplayerSlots] 多人模式菜单已加「多人存档槽」");
+            _ = FixTextsNextFrame(button);
+            button.Connect("Released",
+                Callable.From<MegaCrit.Sts2.Core.Nodes.GodotExtensions.NClickableControl>(_ =>
+                {
+                    try
+                    {
+                        SlotsPanel.Toggle(__instance);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("[MultiplayerSlots] 打开槽位面板出错：" + ex);
+                    }
+                }));
+
+            Log.Info("[MultiplayerSlots] 多人模式菜单已加「多人存档槽」（原生卡样式）");
         }
         catch (Exception ex)
         {
             Log.Error("[MultiplayerSlots] 挂菜单按钮出错：" + ex);
+        }
+    }
+
+    private static async System.Threading.Tasks.Task FixTextsNextFrame(NSubmenuButton button)
+    {
+        try
+        {
+            if (button == null || !button.IsInsideTree())
+            {
+                return;
+            }
+
+            await button.ToSignal(button.GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!GodotObject.IsInstanceValid(button))
+            {
+                return;
+            }
+
+            Type t = typeof(NSubmenuButton);
+            if (HarmonyLib.AccessTools.Field(t, "_title")?.GetValue(button) is Label title)
+            {
+                title.Text = "多人存档槽";
+            }
+
+            if (HarmonyLib.AccessTools.Field(t, "_description")?.GetValue(button) is RichTextLabel desc)
+            {
+                desc.Text = "查看 / 载入 / 删除多人存档槽。";
+            }
+
+            if (button.GetNodeOrNull<TextureRect>("%Lock") is TextureRect lockIcon)
+            {
+                lockIcon.Visible = false;
+            }
+
+
+            Log.Info("[MultiplayerSlots] 菜单卡文案已改好");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 改菜单卡文案出错：" + ex.Message);
         }
     }
 }

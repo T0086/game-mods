@@ -162,6 +162,14 @@ internal static class SlotBank
             string dst = Path.Combine(dir, RunFile);
             File.Copy(src, dst, true);
 
+            if (actIndex < 0)
+            {
+                // 手动存槽时调用方手里没有 SerializableRun，就直接从存档 JSON 里抠
+                (int infoAct, int infoPlayers) = ReadSaveInfo(dst);
+                actIndex = infoAct;
+                playerCount = infoPlayers > 0 ? infoPlayers : playerCount;
+            }
+
             var meta = new SlotMeta
             {
                 Id = id,
@@ -247,6 +255,38 @@ internal static class SlotBank
         {
             Log.Error("[MultiplayerSlots] 删槽出错：" + ex.Message);
             return false;
+        }
+    }
+
+
+    /// <summary>
+    /// 从存档 JSON 里抠「第几幕 / 几个玩家」。存档是 camelCase（currentActIndex / netId），
+    /// 所以用不区分大小写的正则捞，不能按 PascalCase 名字找。
+    /// </summary>
+    private static (int Act, int Players) ReadSaveInfo(string path)
+    {
+        try
+        {
+            string text = File.ReadAllText(path);
+            int act = 0;
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                text, "\"currentActIndex\"\\s*:\\s*(-?\\d+)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success)
+            {
+                int.TryParse(m.Groups[1].Value, out act);
+            }
+
+            int players = System.Text.RegularExpressions.Regex.Matches(
+                text, "\"netId\"\\s*:", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
+
+            // 抠不到就给 -1（未知），别假装是第 1 幕 0 人
+            return (m.Success ? act : -1, players);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSlots] 读存档信息失败：" + ex.Message);
+            return (-1, -1);
         }
     }
 

@@ -70,7 +70,7 @@ internal static class SlotsPanel
         saveNew.Pressed += () =>
         {
             string id = "slot-" + DateTime.Now.ToString("MMdd-HHmmss");
-            if (SlotBank.Capture(id, id, 0, 0, string.Empty))
+            if (SlotBank.Capture(id, id, -1, 0, string.Empty))
             {
                 SetHint($"已存为新槽 {id}");
             }
@@ -88,7 +88,7 @@ internal static class SlotsPanel
         saveHere.Pressed += () =>
         {
             string id = SlotBank.ActiveSlotId;
-            SetHint(SlotBank.Capture(id, id, 0, 0, string.Empty) ? $"已写回 {id}" : "写回失败：看日志");
+            SetHint(SlotBank.Capture(id, id, -1, 0, string.Empty) ? $"已写回 {id}" : "写回失败：看日志");
             Refresh();
         };
         actions.AddChild(saveHere);
@@ -149,7 +149,9 @@ internal static class SlotsPanel
 
             var label = new Label();
             string mark = slot.Id == SlotBank.ActiveSlotId ? "★ " : "　";
-            label.Text = $"{mark}{slot.Name}　第 {slot.ActIndex + 1} 幕　{slot.SavedAt}　{slot.PlayerCount} 人　{slot.Players}";
+            string actText = slot.ActIndex >= 0 ? $"第 {slot.ActIndex + 1} 幕" : "第 ? 幕";
+            string peopleText = slot.PlayerCount > 0 ? $"{slot.PlayerCount} 人" : "人数未知";
+            label.Text = $"{mark}{slot.Name}　{actText}　{slot.SavedAt}　{peopleText}　{slot.Players}";
             label.CustomMinimumSize = new Vector2(760, 0);
             row.AddChild(label);
 
