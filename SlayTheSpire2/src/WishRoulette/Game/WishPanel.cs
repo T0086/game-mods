@@ -410,37 +410,6 @@ internal sealed class WishPanel
         RefreshInfo();
     }
 
-    private static AccessTools.FieldRef<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int> _maxHpRef;
-    private static bool _maxHpRefLooked;
-
-    /// <summary>
-    /// 改血上限。游戏没暴露公开 setter，只能写私有字段；拿不到就在日志里说一声、这次不扣，
-    /// 不抛异常（抛出去整次抽奖就废了）。
-    /// </summary>
-    private static bool SetMaxHp(MegaCrit.Sts2.Core.Entities.Creatures.Creature creature, int value)
-    {
-        if (!_maxHpRefLooked)
-        {
-            _maxHpRefLooked = true;
-            try
-            {
-                _maxHpRef = AccessTools.FieldRefAccess<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int>("_maxHp");
-            }
-            catch (Exception ex)
-            {
-                Log.Error("[WishRoulette] 拿不到 Creature._maxHp：" + ex.Message);
-            }
-        }
-
-        if (_maxHpRef == null)
-        {
-            return false;
-        }
-
-        _maxHpRef(creature) = value;
-        return true;
-    }
-
     private static int HpCostNow(Player player)
     {
         int maxHp = player?.Creature?.MaxHp ?? 0;
@@ -541,16 +510,16 @@ internal sealed class WishPanel
             if (state.PayMaxHp)
             {
                 int newMax = Math.Max(1, (_player.Creature?.MaxHp ?? 1) - WishMath.MaxHpCost);
-                if (!SetMaxHp(_player.Creature, newMax))
-                {
-                    SetResult("血上限这一项暂时改不了（看日志）");
-                }
+
+                // 用游戏自己的 SetMaxHp：它会走 SetMaxHpInternal 并发出变更事件，
+                // HUD 才会刷新。上一版是反射直接写 _maxHp，值改了但界面还显示旧上限。
+                await CreatureCmd.SetMaxHp(_player.Creature, newMax);
                 if ((_player.Creature?.CurrentHp ?? 0) > newMax)
                 {
                     await CreatureCmd.SetCurrentHp(_player.Creature, newMax);
                 }
 
-                Log.Info($"[WishRoulette] 血上限扣到 {newMax}（小怪房内的同步待多人验证）");
+                Log.Info($"[WishRoulette] 血上限扣到 {newMax}（多人同步待验证）");
             }
 
             int chance = CurrentChance(state);
