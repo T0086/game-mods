@@ -683,6 +683,8 @@ internal sealed class WishPanel
 
         // 能量图标是 SmartFormat 的行内图，Label 里画不出来，直接去掉（前面的数字还在，读起来就是「0费攻击牌」）
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(]energyPrefix:energyIcons\(\d+\)[})]", string.Empty);
+        // 其它行内图标（星辰、能量球之类）画不出图，用一个符号占位，别让句子变成「获得。」
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[{(][^{}()]*Icons\([^{}]*\)[})]", "✦");
         // 没绑定上的动态变量（mod 卡的变量名不固定）用 ? 代替，别再吐出「:diff()」这种噪声
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"[({][A-Za-z][\w]*:diff\(\)[})]", "?");
 
