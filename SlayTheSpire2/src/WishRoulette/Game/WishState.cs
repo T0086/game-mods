@@ -47,6 +47,9 @@ internal sealed class WishState
     /// <summary>本局是否已经解锁其他角色池。</summary>
     public bool UnlockedOthers;
 
+    /// <summary>这一局已经花钱解锁过的其他角色池（按角色 id 记，每个 75 金）。</summary>
+    public System.Collections.Generic.HashSet<string> UnlockedCharacterPools = new System.Collections.Generic.HashSet<string>();
+
     /// <summary>上一次抽奖发生在哪个火堆（act:col:row）。用它保证「每个火堆一次」不会被读档绕过。</summary>
     public string LastRolledKey = string.Empty;
 

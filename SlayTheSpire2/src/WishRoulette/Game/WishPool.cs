@@ -30,6 +30,9 @@ internal sealed class WishCardOption
 
     /// <summary>稀有度标签（中文），列表里跟着牌名一起显示。</summary>
     public string Tag;
+
+    /// <summary>这张牌属于哪个角色的池子（本角色时为空）。</summary>
+    public string Owner;
 }
 
 /// <summary>
@@ -41,7 +44,7 @@ internal sealed class WishCardOption
 /// </summary>
 internal static class WishPool
 {
-    public static List<WishCardOption> BuildFor(Player player, WishPoolSource source)
+    public static List<WishCardOption> BuildFor(Player player, WishPoolSource source, string characterId = null)
     {
         var result = new List<WishCardOption>();
         if (player == null)
@@ -75,7 +78,13 @@ internal static class WishPool
                         continue;
                     }
 
-                    AddPool(character.CardPool, source, result);
+                    string id = character.Id.ToString();
+                    if (!string.IsNullOrEmpty(characterId) && id != characterId)
+                    {
+                        continue;
+                    }
+
+                    AddPool(character.CardPool, source, result, CharacterName(character));
                 }
 
                 break;
@@ -85,7 +94,59 @@ internal static class WishPool
         return result;
     }
 
-    private static void AddPool(CardPoolModel pool, WishPoolSource source, List<WishCardOption> into)
+
+    /// <summary>能选的其他角色（排除自己），带上显示名。</summary>
+    public static List<(string Id, string Name)> OtherCharacters(Player player)
+    {
+        var list = new List<(string, string)>();
+        try
+        {
+            string mine = player?.Character?.Id.ToString() ?? string.Empty;
+            foreach (CharacterModel character in ModelDb.AllCharacters)
+            {
+                if (character == null)
+                {
+                    continue;
+                }
+
+                string id = character.Id.ToString();
+                if (id == mine)
+                {
+                    continue;
+                }
+
+                list.Add((id, CharacterName(character)));
+            }
+
+            MegaCrit.Sts2.Core.Logging.Log.Info($"[WishRoulette] 可选其他角色 {list.Count} 个");
+        }
+        catch (Exception ex)
+        {
+            MegaCrit.Sts2.Core.Logging.Log.Error("[WishRoulette] 列其他角色出错：" + ex);
+        }
+
+        return list;
+    }
+
+    private static string CharacterName(CharacterModel character)
+    {
+        try
+        {
+            string title = character.Title?.GetFormattedText();
+            if (!string.IsNullOrWhiteSpace(title) && title.IndexOf("characters", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                return title;
+            }
+        }
+        catch (Exception)
+        {
+            // 落回 id
+        }
+
+        return character.Id.Entry;
+    }
+
+    private static void AddPool(CardPoolModel pool, WishPoolSource source, List<WishCardOption> into, string owner = null)
     {
         if (pool?.AllCards == null)
         {

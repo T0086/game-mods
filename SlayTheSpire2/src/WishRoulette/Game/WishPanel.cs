@@ -37,6 +37,8 @@ internal sealed class WishPanel
     private Button _maxHpCheck;
     private Button _colorlessBtn;
     private Button _othersBtn;
+    private OptionButton _charDropdown;
+    private string _charId;
 
     public WishPanel(Player player)
     {
@@ -102,9 +104,27 @@ internal sealed class WishPanel
         _colorlessBtn.Pressed += () => SwitchSource(WishPoolSource.Colorless);
         srcRow.AddChild(_colorlessBtn);
 
-        _othersBtn = new Button();
-        _othersBtn.Pressed += () => SwitchSource(WishPoolSource.Others);
-        srcRow.AddChild(_othersBtn);
+        // 其他角色：按角色分开，每个角色 75 金解锁一次
+        _charDropdown = new OptionButton();
+        _charDropdown.CustomMinimumSize = new Vector2(220, 38);
+        _charDropdown.AddItem("其他角色…", 0);
+        foreach ((string id, string name) in WishPool.OtherCharacters(_player))
+        {
+            _charDropdown.AddItem(name, _charDropdown.ItemCount);
+            _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, id);
+        }
+
+        _charDropdown.ItemSelected += async index =>
+        {
+            if (index <= 0)
+            {
+                return;
+            }
+
+            string id = _charDropdown.GetItemMetadata((int)index).AsString();
+            await SwitchToCharacter(id);
+        };
+        srcRow.AddChild(_charDropdown);
 
         _wishDropdown = new OptionButton();
         _wishDropdown.CustomMinimumSize = new Vector2(560, 40);
@@ -311,7 +331,7 @@ internal sealed class WishPanel
         for (int i = 0; i < _cards.Count; i++)
         {
             WishCardOption option = _cards[i];
-            _wishDropdown.AddItem($"{option.Title} [{option.Tag}]", i);
+            _wishDropdown.AddItem(string.IsNullOrEmpty(option.Owner) ? $"{option.Title} [{option.Tag}]" : $"[{option.Owner}] {option.Title} [{option.Tag}]", i);
             if (option.Id == state.WishedCardId)
             {
                 selectIndex = i;
@@ -321,6 +341,38 @@ internal sealed class WishPanel
         if (selectIndex >= 0)
         {
             _wishDropdown.Select(selectIndex);
+        }
+    }
+
+    private async System.Threading.Tasks.Task SwitchToCharacter(string characterId)
+    {
+        try
+        {
+            WishState state = WishStore.For(_player);
+            if (!state.UnlockedCharacterPools.Contains(characterId))
+            {
+                if (_player.Gold < WishMath.OthersUnlock)
+                {
+                    SetResult($"解锁这个角色要 {WishMath.OthersUnlock} 金，身上只有 {_player.Gold}");
+                    return;
+                }
+
+                await PlayerCmd.LoseGold((decimal)WishMath.OthersUnlock, _player, GoldLossType.Spent);
+                state.UnlockedCharacterPools.Add(characterId);
+                WishPersistence.Save();
+                Log.Info($"[WishRoulette] 解锁角色池 {characterId}（{WishMath.OthersUnlock} 金）");
+            }
+
+            _charId = characterId;
+            _source = WishPoolSource.Others;
+            _cards = WishPool.BuildFor(_player, WishPoolSource.Others, characterId);
+            Log.Info($"[WishRoulette] 心愿池切成其他角色 {characterId}，{_cards.Count} 张");
+            RebuildDropdown();
+            RefreshInfo();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 切角色池出错：" + ex);
         }
     }
 
@@ -408,9 +460,9 @@ internal sealed class WishPanel
             _colorlessBtn.Text = state.UnlockedColorless ? "无色牌 ✓" : $"无色牌（{WishMath.ColorlessUnlock} 金）";
         }
 
-        if (_othersBtn != null)
+        if (_charDropdown != null && !string.IsNullOrEmpty(_charId) && state.UnlockedCharacterPools.Contains(_charId))
         {
-            _othersBtn.Text = state.UnlockedOthers ? "其他角色 ✓" : $"其他角色（{WishMath.OthersUnlock} 金）";
+            Log.Info($"[WishRoulette] 当前其他角色池 {_charId} 已解锁");
         }
 
         _rollButton.Disabled = state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId);

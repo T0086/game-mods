@@ -134,6 +134,17 @@ internal static class WishPersistence
                     state.GotWishThisRun = parts[7] == "1";
                 }
 
+                if (parts.Length >= 9 && !string.IsNullOrEmpty(parts[8]))
+                {
+                    foreach (string id in parts[8].Split(','))
+                    {
+                        if (!string.IsNullOrWhiteSpace(id))
+                        {
+                            state.UnlockedCharacterPools.Add(id);
+                        }
+                    }
+                }
+
                 loaded++;
             }
 
@@ -171,6 +182,8 @@ internal static class WishPersistence
                   .Append(s.LastRolledKey ?? string.Empty)
                   .Append('|')
                   .Append(s.GotWishThisRun ? '1' : '0')
+                  .Append('|')
+                  .Append(string.Join(",", s.UnlockedCharacterPools))
                   .Append('\n');
             }
 

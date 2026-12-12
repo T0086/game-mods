@@ -58,7 +58,7 @@ public static class WishMath
     public const int ColorlessUnlock = 100;
 
     /// <summary>解锁其他角色池要多少钱（每局一次）。</summary>
-    public const int OthersUnlock = 150;
+    public const int OthersUnlock = 75;
 
     /// <summary>
     /// 这一次的中奖率。所有分量都夹在 [0, CapChance] 里，调用方不需要再夹。
