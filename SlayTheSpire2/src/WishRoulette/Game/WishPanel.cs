@@ -39,6 +39,7 @@ internal sealed class WishPanel
     private Button _othersBtn;
     private OptionButton _charDropdown;
     private string _charId;
+    private string _descId;
 
     public WishPanel(Player player)
     {
@@ -86,7 +87,7 @@ internal sealed class WishPanel
         _root.AddChild(box);
 
         var title = new Label();
-        title.Text = "心愿轮盘（每个火堆一次）";
+        title.Text = "心愿轮盘（每个火堆抽一次，一局只能拿一张心愿卡）";
         box.AddChild(title);
 
         _info = new Label();
@@ -114,6 +115,24 @@ internal sealed class WishPanel
             _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, id);
         }
 
+        var unlockBtn = new Button();
+        unlockBtn.Text = "解锁角色";
+        unlockBtn.CustomMinimumSize = new Vector2(120, 38);
+        unlockBtn.Pressed += async () =>
+        {
+            int idx = _charDropdown.Selected;
+            if (idx <= 0 || idx >= _charDropdown.ItemCount)
+            {
+                SetResult("先在右边下拉里选一个角色，再点解锁");
+                return;
+            }
+
+            string id = _charDropdown.GetItemMetadata(idx).AsString();
+            await SwitchToCharacter(id);
+            RebuildCharItems();
+        };
+        srcRow.AddChild(unlockBtn);
+
         _charDropdown.ItemSelected += async index =>
         {
             if (index <= 0)
@@ -136,8 +155,9 @@ internal sealed class WishPanel
                 return;
             }
 
+            _descId = _cards[(int)index].Id;
             WishState s = WishStore.For(_player);
-            s.WishedCardId = _cards[(int)index].Id;
+            s.WishedCardId = _descId;
             Log.Info($"[WishRoulette] 心愿改成 {s.WishedCardId}");
             WishPersistence.Save();
             RefreshInfo();
@@ -341,6 +361,46 @@ internal sealed class WishPanel
         if (selectIndex >= 0)
         {
             _wishDropdown.Select(selectIndex);
+            _descId = _cards[selectIndex].Id;
+        }
+        else if (_cards.Count > 0)
+        {
+            _descId = _cards[0].Id;
+        }
+    }
+
+    private void RebuildCharItems()
+    {
+        if (_charDropdown == null)
+        {
+            return;
+        }
+
+        WishState state = WishStore.For(_player);
+        _charDropdown.Clear();
+        _charDropdown.AddItem("其他角色…", 0);
+        foreach ((string id, string name) in WishPool.OtherCharacters(_player))
+        {
+            bool unlocked = state.UnlockedCharacterPools.Contains(id);
+            _charDropdown.AddItem(unlocked ? $"{name}（已解锁）" : name, _charDropdown.ItemCount);
+            _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, id);
+        }
+    }
+
+    /// <summary>
+    /// 扣完金币立刻写一次存档。不写的话，读档 / 重进火堆会把金币退回原值，
+    /// 就成了「花一次钱反复解锁」——这是实测出来的坑。
+    /// </summary>
+    private void PersistRun()
+    {
+        try
+        {
+            _ = MegaCrit.Sts2.Core.Saves.SaveManager.Instance.SaveRun(null);
+            Log.Info("[WishRoulette] 已把当前局写回存档（金币变化落盘）");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 写存档失败：" + ex.Message);
         }
     }
 
@@ -360,6 +420,7 @@ internal sealed class WishPanel
                 await PlayerCmd.LoseGold((decimal)WishMath.OthersUnlock, _player, GoldLossType.Spent);
                 state.UnlockedCharacterPools.Add(characterId);
                 WishPersistence.Save();
+                PersistRun();
                 Log.Info($"[WishRoulette] 解锁角色池 {characterId}（{WishMath.OthersUnlock} 金）");
             }
 
@@ -433,7 +494,7 @@ internal sealed class WishPanel
                      $"这次概率：{CurrentChance(state)}%" +
                      (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
 
-        _wishDesc.Text = DescribeWish(state.WishedCardId);
+        _wishDesc.Text = DescribeWish(string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId);
 
         int nowChance = CurrentChance(state);
         int afterGold = ChanceWith(state, state.GoldStacks + 1, state.PayHp, state.PayMaxHp);
@@ -534,7 +595,9 @@ internal sealed class WishPanel
             }
         }
 
-        // 只去富文本标签，保留真实数值
+        // 只去富文本标签，保留真实数值；同时清掉 res:// 贴图路径和 <img> 这类标记
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"<[^>]*>", string.Empty);
+        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"res://[^\s\]\)，。]*", string.Empty);
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\[/?[a-zA-Z][^\]]*\]", string.Empty);
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\s+", " ").Trim();
 
@@ -576,6 +639,7 @@ internal sealed class WishPanel
             if (goldCost > 0)
             {
                 await PlayerCmd.LoseGold((decimal)goldCost, _player, GoldLossType.Spent);
+                PersistRun();
             }
 
             if (hpCost > 0)
