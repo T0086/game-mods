@@ -81,9 +81,11 @@ internal sealed class WishPanel
         const float panelW = 560f;
         const float panelH = 520f;
         _root.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
+        // 放在最右边、贴着入口按钮的右侧：入口按钮实测在 x≈1221..1391，
+        // 面板从 1400 起就不会压到它（上一版 1300 起，字叠字了）。
         _root.Position = new Vector2(
-            Math.Max(20f, viewport.X - panelW - 60f),
-            Math.Max(20f, (viewport.Y - panelH) * 0.5f));
+            Math.Max(20f, viewport.X - panelW - 20f),
+            120f);
         _root.Size = new Vector2(panelW, panelH);
         _root.CustomMinimumSize = new Vector2(panelW, panelH);
         parent.AddChild(_root);
@@ -158,6 +160,57 @@ internal sealed class WishPanel
         Current = this;
         RebuildCardList();
         RefreshInfo();
+        _ = LogPanelRect();
+    }
+
+    /// <summary>布局跑完后把面板真实矩形写进日志：位置/宽度是不是我以为的那样，一眼就能对。</summary>
+    private async System.Threading.Tasks.Task LogPanelRect()
+    {
+        try
+        {
+            if (_root == null || !_root.IsInsideTree())
+            {
+                return;
+            }
+
+            await _root.ToSignal(_root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            await _root.ToSignal(_root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!_root.IsInsideTree())
+            {
+                return;
+            }
+
+            Rect2 rect = _root.GetGlobalRect();
+            Log.Info($"[WishRoulette] 面板 rect={rect.Position.X},{rect.Position.Y} {rect.Size.X}x{rect.Size.Y}");
+
+            // 把几个关键控件的矩形也报出来：自动点击/排查时不用再靠肉眼量像素
+            LogRect("投钱", _goldButton);
+            LogRect("付血", _hpCheck);
+            LogRect("扣血上限", _maxHpCheck);
+            LogRect("抽一次", _rollButton);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 报面板位置出错：" + ex.Message);
+        }
+    }
+
+    private static void LogRect(string label, Control control)
+    {
+        try
+        {
+            if (control == null)
+            {
+                return;
+            }
+
+            Rect2 r = control.GetGlobalRect();
+            Log.Info($"[WishRoulette]   {label} rect={r.Position.X},{r.Position.Y} {r.Size.X}x{r.Size.Y}");
+        }
+        catch (Exception)
+        {
+            // 只是诊断，出错不影响功能
+        }
     }
 
     /// <summary>往上找游戏自己的 Theme（项目主题或某个 Control 上设的）。</summary>
