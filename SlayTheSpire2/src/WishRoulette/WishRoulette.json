@@ -3,7 +3,7 @@
   "name": "Wish Roulette",
   "author": "空游",
   "description": "火堆许愿轮盘：每人选一张心愿牌，交钱/花血/扣血上限提高中奖率，没中给安慰奖并累积愿力；另含多人局内存档快照。",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "min_game_version": "0.111.1",
   "has_pck": false,
   "has_dll": true,

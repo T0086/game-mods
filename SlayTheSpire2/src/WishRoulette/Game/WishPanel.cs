@@ -40,6 +40,7 @@ internal sealed class WishPanel
     private OptionButton _charDropdown;
     private string _charId;
     private string _descId;
+    private TextureRect _cardArt;
 
     public WishPanel(Player player)
     {
@@ -96,54 +97,23 @@ internal sealed class WishPanel
         var srcRow = new HBoxContainer();
         box.AddChild(srcRow);
 
-        var selfBtn = new Button();
-        selfBtn.Text = "本角色";
-        selfBtn.Pressed += () => SwitchSource(WishPoolSource.Character);
-        srcRow.AddChild(selfBtn);
-
-        _colorlessBtn = new Button();
-        _colorlessBtn.Pressed += () => SwitchSource(WishPoolSource.Colorless);
-        srcRow.AddChild(_colorlessBtn);
-
-        // 其他角色：按角色分开，每个角色 75 金解锁一次
+        // 一个下拉管全部池子：本角色 / 无色牌 / 每个角色（后面配一个「解锁」按钮）
         _charDropdown = new OptionButton();
-        _charDropdown.CustomMinimumSize = new Vector2(220, 38);
-        _charDropdown.AddItem("其他角色…", 0);
-        foreach ((string id, string name) in WishPool.OtherCharacters(_player))
-        {
-            _charDropdown.AddItem(name, _charDropdown.ItemCount);
-            _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, id);
-        }
+        _charDropdown.CustomMinimumSize = new Vector2(320, 38);
+        _charDropdown.ItemSelected += index => OnPoolPicked((int)index);
+        srcRow.AddChild(_charDropdown);
 
         var unlockBtn = new Button();
-        unlockBtn.Text = "解锁角色";
-        unlockBtn.CustomMinimumSize = new Vector2(120, 38);
-        unlockBtn.Pressed += async () =>
-        {
-            int idx = _charDropdown.Selected;
-            if (idx <= 0 || idx >= _charDropdown.ItemCount)
-            {
-                SetResult("先在右边下拉里选一个角色，再点解锁");
-                return;
-            }
-
-            string id = _charDropdown.GetItemMetadata(idx).AsString();
-            await SwitchToCharacter(id);
-            RebuildCharItems();
-        };
+        unlockBtn.Text = "解锁";
+        unlockBtn.CustomMinimumSize = new Vector2(90, 38);
+        unlockBtn.Pressed += () => UnlockSelectedPool();
         srcRow.AddChild(unlockBtn);
 
-        _charDropdown.ItemSelected += async index =>
-        {
-            if (index <= 0)
-            {
-                return;
-            }
-
-            string id = _charDropdown.GetItemMetadata((int)index).AsString();
-            await SwitchToCharacter(id);
-        };
-        srcRow.AddChild(_charDropdown);
+        // 卡面小图：不做整张卡，只放立绘，够看就行
+        _cardArt = new TextureRect();
+        _cardArt.CustomMinimumSize = new Vector2(220, 120);
+        _cardArt.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+        _cardArt.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
 
         _wishDropdown = new OptionButton();
         _wishDropdown.CustomMinimumSize = new Vector2(560, 40);
@@ -168,7 +138,12 @@ internal sealed class WishPanel
         _wishDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _wishDesc.CustomMinimumSize = new Vector2(560, 56);
         _wishDesc.AddThemeFontSizeOverride("font_size", 12);
-        box.AddChild(_wishDesc);
+
+        var descRow = new HBoxContainer();
+        descRow.AddThemeConstantOverride("separation", 10);
+        descRow.AddChild(_wishDesc);
+        descRow.AddChild(_cardArt);
+        box.AddChild(descRow);
 
         var invest = new HBoxContainer();
         box.AddChild(invest);
@@ -216,6 +191,12 @@ internal sealed class WishPanel
         box.AddChild(_result);
 
         Current = this;
+        RebuildCharItems();
+        if (_charDropdown.ItemCount > 0)
+        {
+            _charDropdown.Select(0);
+        }
+
         RebuildDropdown();
         RefreshInfo();
         _ = LogPanelRect();
@@ -378,19 +359,112 @@ internal sealed class WishPanel
 
         WishState state = WishStore.For(_player);
         _charDropdown.Clear();
-        _charDropdown.AddItem("其他角色…", 0);
+
+        _charDropdown.AddItem("本角色", 0);
+        _charDropdown.SetItemMetadata(0, "self");
+
+        _charDropdown.AddItem(state.UnlockedColorless
+                ? "无色牌（已解锁）"
+                : $"无色牌（{WishMath.ColorlessUnlock} 金）", 1);
+        _charDropdown.SetItemMetadata(1, "colorless");
+
         foreach ((string id, string name) in WishPool.OtherCharacters(_player))
         {
             bool unlocked = state.UnlockedCharacterPools.Contains(id);
-            _charDropdown.AddItem(unlocked ? $"{name}（已解锁）" : name, _charDropdown.ItemCount);
+            _charDropdown.AddItem(unlocked ? $"{name}（已解锁）" : $"{name}（{WishMath.OthersUnlock} 金）",
+                _charDropdown.ItemCount);
             _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, id);
         }
     }
 
-    /// <summary>
-    /// 扣完金币立刻写一次存档。不写的话，读档 / 重进火堆会把金币退回原值，
-    /// 就成了「花一次钱反复解锁」——这是实测出来的坑。
-    /// </summary>
+    private async void OnPoolPicked(int index)
+    {
+        try
+        {
+            string meta = _charDropdown.GetItemMetadata(index).AsString();
+            WishState state = WishStore.For(_player);
+            if (meta == "self")
+            {
+                _source = WishPoolSource.Character;
+                _cards = WishPool.BuildFor(_player, _source);
+                RebuildDropdown();
+                RefreshInfo();
+                return;
+            }
+
+            if (meta == "colorless")
+            {
+                if (!state.UnlockedColorless)
+                {
+                    SetResult($"无色牌还没解锁，点右边的「解锁」（{WishMath.ColorlessUnlock} 金）");
+                    return;
+                }
+
+                SwitchSource(WishPoolSource.Colorless);
+                return;
+            }
+
+            if (!state.UnlockedCharacterPools.Contains(meta))
+            {
+                SetResult("这个角色还没解锁，点右边的「解锁」再切");
+                return;
+            }
+
+            await SwitchToCharacter(meta);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 选池子出错：" + ex);
+        }
+    }
+
+    private async void UnlockSelectedPool()
+    {
+        try
+        {
+            int idx = _charDropdown.Selected;
+            if (idx < 0)
+            {
+                SetResult("先选一个池子再点解锁");
+                return;
+            }
+
+            string meta = _charDropdown.GetItemMetadata(idx).AsString();
+            WishState state = WishStore.For(_player);
+            if (meta == "self")
+            {
+                SetResult("本角色不用解锁");
+                return;
+            }
+
+            if (meta == "colorless")
+            {
+                if (state.UnlockedColorless)
+                {
+                    SetResult("无色牌已经解锁过了");
+                    return;
+                }
+
+                SwitchSource(WishPoolSource.Colorless);
+                RebuildCharItems();
+                return;
+            }
+
+            if (state.UnlockedCharacterPools.Contains(meta))
+            {
+                SetResult("这个角色已经解锁过了");
+                return;
+            }
+
+            await SwitchToCharacter(meta);
+            RebuildCharItems();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 解锁出错：" + ex);
+        }
+    }
+
     private void PersistRun()
     {
         try
@@ -495,6 +569,18 @@ internal sealed class WishPanel
                      (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
 
         _wishDesc.Text = DescribeWish(string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId);
+        if (_cardArt != null)
+        {
+            string artId = string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId;
+            try
+            {
+                _cardArt.Texture = WishPool.FindCard(_player, artId)?.Portrait;
+            }
+            catch (Exception)
+            {
+                _cardArt.Texture = null;
+            }
+        }
 
         int nowChance = CurrentChance(state);
         int afterGold = ChanceWith(state, state.GoldStacks + 1, state.PayHp, state.PayMaxHp);
