@@ -740,7 +740,7 @@ internal sealed class WishPanel
                 await PlayerCmd.LoseGold((decimal)WishMath.OthersUnlock, _player, GoldLossType.Spent);
                 state.UnlockedCharacterPools.Add(characterId);
                 WishPersistence.Save();
-                PersistRun();
+                // 不在这里强制写档：让「金币」留在内存里，SL 才能把它一起回滚
                 Log.Info($"[WishRoulette] 解锁角色池 {characterId}（{WishMath.OthersUnlock} 金）");
             }
 

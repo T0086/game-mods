@@ -120,8 +120,7 @@ internal static class WishPersistence
                 state.HalfPriceNext = parts[3] == "1";
                 if (parts.Length >= 6)
                 {
-                    // 解锁只在本局有效：读档不恢复，每局重新解锁
-                state.UnlockedColorless = false;
+                    // 解锁不覆盖内存：金币回滚时，解锁跟着这一局的进度走
                     state.UnlockedOthers = parts[5] == "1";
                 }
 
