@@ -18,7 +18,7 @@ namespace MultiplayerSl;
 public static class ModEntry
 {
     public const string ModId = "MultiplayerSl";
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 
     public static void Initialize()
     {
@@ -110,7 +110,7 @@ internal static class PauseMenuButton
 
             var button = new Button();
             button.Name = "MultiplayerSlButton";
-            button.Text = "SL：回到进房间前";
+            button.Text = "多人S&L";
             button.CustomMinimumSize = new Vector2(0, 56);
             button.Theme = __instance.Theme;
             button.Pressed += () =>
@@ -128,7 +128,7 @@ internal static class PauseMenuButton
             };
 
             container.AddChild(button);
-            Log.Info("[MultiplayerSl] 暂停菜单已加「SL：回到进房间前」");
+            Log.Info("[MultiplayerSl] 暂停菜单已加「多人S&L」");
         }
         catch (Exception ex)
         {

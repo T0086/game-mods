@@ -3,7 +3,7 @@
   "name": "Multiplayer Save Slots",
   "author": "空游",
   "description": "多人局多存档槽：当前这一局自动写进「当前槽」，可以另存成新槽、随时把某一槽盖回来再继续。灵感来自 jadistanbelly 的 MultiplayerSaveSlots，代码为独立实现。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "min_game_version": "0.111.1",
   "has_pck": false,
   "has_dll": true,

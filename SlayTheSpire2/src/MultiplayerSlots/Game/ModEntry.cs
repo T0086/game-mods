@@ -6,7 +6,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
-using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Managers;
 
@@ -16,7 +16,7 @@ namespace MultiplayerSlots;
 public static class ModEntry
 {
     public const string ModId = "MultiplayerSlots";
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     public static void Initialize()
     {
@@ -74,9 +74,13 @@ internal static class CaptureMultiplayerSave
             {
                 int actIndex = save?.CurrentActIndex ?? 0;
                 int players = save?.Players?.Count ?? 0;
-                // 玩家身份不展开成角色 id（SerializablePlayer 这版没有 Character 字段），
-                // 先只记人数；名字以后从槽位里手动改也不会丢。
+                // 记参与玩家：NetId + 角色（方便在一排槽里认出是哪一局、跟谁打的）
                 string names = string.Empty;
+                if (save?.Players != null)
+                {
+                    names = string.Join(" / ", save.Players.Select(p =>
+                        (p?.NetId.ToString() ?? "?") + ":" + (p?.CharacterId?.Entry ?? "?")));
+                }
 
                 string id = SlotBank.ActiveSlotId;
                 SlotBank.Capture(id, id, actIndex, players, names);
@@ -89,14 +93,16 @@ internal static class CaptureMultiplayerSave
     }
 }
 
-/// <summary>暂停菜单里加一个入口按钮。</summary>
-[HarmonyPatch(typeof(NPauseMenu), "_Ready")]
-internal static class PauseMenuSlotsButton
+/// <summary>
+/// 主菜单「多人模式」里多一个入口：直接在「载入多人存档」按钮所在的那一列加一个按钮。
+/// </summary>
+[HarmonyPatch(typeof(NMultiplayerSubmenu), "_Ready")]
+internal static class MultiplayerSubmenuSlotsButton
 {
-    private static readonly AccessTools.FieldRef<NPauseMenu, Control> ContainerRef =
-        AccessTools.FieldRefAccess<NPauseMenu, Control>("_buttonContainer");
+    private static readonly AccessTools.FieldRef<NMultiplayerSubmenu, Node> LoadButtonRef =
+        AccessTools.FieldRefAccess<NMultiplayerSubmenu, Node>("_loadButton");
 
-    private static void Postfix(NPauseMenu __instance)
+    private static void Postfix(NMultiplayerSubmenu __instance)
     {
         try
         {
@@ -105,9 +111,11 @@ internal static class PauseMenuSlotsButton
                 return;
             }
 
-            Control container = ContainerRef(__instance);
+            Node load = LoadButtonRef(__instance);
+            Node container = load?.GetParent();
             if (container == null)
             {
+                Log.Info("[MultiplayerSlots] 多人子菜单里没找到按钮容器");
                 return;
             }
 
@@ -129,11 +137,11 @@ internal static class PauseMenuSlotsButton
             };
 
             container.AddChild(button);
-            Log.Info("[MultiplayerSlots] 暂停菜单已加「多人存档槽」按钮");
+            Log.Info("[MultiplayerSlots] 多人模式菜单已加「多人存档槽」");
         }
         catch (Exception ex)
         {
-            Log.Error("[MultiplayerSlots] 挂按钮出错：" + ex);
+            Log.Error("[MultiplayerSlots] 挂菜单按钮出错：" + ex);
         }
     }
 }
