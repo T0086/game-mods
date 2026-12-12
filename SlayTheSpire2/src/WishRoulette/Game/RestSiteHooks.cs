@@ -26,19 +26,6 @@ internal static class Shared
 {
     public static IRunState CurrentRun;
 
-    private static bool _startupRestoreTried;
-
-    /// <summary>启动时（游戏读档之前）把上次 F9 登记的还原执行掉，只跑一次。</summary>
-    public static void TryStartupRestore()
-    {
-        if (_startupRestoreTried)
-        {
-            return;
-        }
-
-        _startupRestoreTried = true;
-        SaveSnapshot.ApplyPendingRestoreIfAny();
-    }
 }
 
 /// <summary>
@@ -91,9 +78,6 @@ internal static class RestSiteUiHook
             var panel = new WishPanel(me);
             panel.AttachTo(host);
 
-            var hotkeys = new SlHotkeyNode();
-            hotkeys.Name = "SlHotkey";
-            layer.AddChild(hotkeys);
             // 优先用游戏自己的火堆选项按钮：和「休息 / 锻造」同一套场景，样式完全一致。
             Control entry = TryCreateNativeEntry(me) ?? panel.CreateEntryButton();
             entry.Name = "WishRouletteEntry";

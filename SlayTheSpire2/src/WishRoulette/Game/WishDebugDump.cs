@@ -72,19 +72,6 @@ internal static class WishDebugDump
         {
             string saves = WishPersistence.SavesDir;
             sb.AppendLine($"  存档目录：{saves ?? "（没找到）"}");
-            string dir = SaveSnapshot.Dir;
-            if (dir != null && Directory.Exists(dir))
-            {
-                string[] snaps = Directory.GetFiles(dir, "*.snap")
-                    .Select(Path.GetFileName).ToArray();
-                sb.AppendLine($"  快照：{snaps.Length} 个（{string.Join(", ", snaps)}）" +
-                              (File.Exists(Path.Combine(dir, "restore.pending")) ? "　有 restore.pending 待还原" : string.Empty));
-            }
-            else
-            {
-                sb.AppendLine("  快照：还没有");
-            }
-
             string stateFile = saves == null ? null : Path.Combine(saves, "wishroulette.state");
             if (stateFile != null && File.Exists(stateFile))
             {

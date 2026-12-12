@@ -19,22 +19,12 @@ namespace WishRoulette;
 public static class ModEntry
 {
     public const string ModId = "WishRoulette";
-    public const string Version = "1.0.3";
+    public const string Version = "1.1.0";
 
     public static void Initialize()
     {
         int ok = 0;
         int bad = 0;
-        try
-        {
-            // 必须在游戏读档之前跑：上次按过 F9 的话，这里把快照盖回去
-            Shared.TryStartupRestore();
-        }
-        catch (Exception ex)
-        {
-            Log.Error("[WishRoulette] 启动还原失败：" + ex);
-        }
-
         try
         {
             var harmony = new Harmony(ModId);
