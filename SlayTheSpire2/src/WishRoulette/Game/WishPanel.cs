@@ -66,6 +66,15 @@ internal sealed class WishPanel
         _root.Name = "WishRoulettePanel";
         _root.Visible = false;
 
+        // 套用游戏自己的主题（字号、配色、按钮皮肤），否则我们的控件是 Godot 默认灰样，
+        // 和火堆那两张卡放一起很跳。从父链上找第一个带 Theme 的节点，找不到再用 ProjectTheme。
+        Theme theme = FindTheme(parent);
+        if (theme != null)
+        {
+            _root.Theme = theme;
+            Log.Info("[WishRoulette] 面板已套用游戏主题");
+        }
+
         // 用 TopLeft 锚点 + 明确的像素位置。之前用 Center 锚点再给 Position，
         // Position 变成了「相对锚点的偏移」，面板直接跑到右下角外面去了（实机截图确认）。
         Vector2 viewport = parent.GetViewportRect().Size;
@@ -148,6 +157,37 @@ internal sealed class WishPanel
         Current = this;
         RebuildCardList();
         RefreshInfo();
+    }
+
+    /// <summary>往上找游戏自己的 Theme（项目主题或某个 Control 上设的）。</summary>
+    private static Theme FindTheme(Node from)
+    {
+        try
+        {
+            Node node = from;
+            while (node != null)
+            {
+                if (node is Control control && control.Theme != null)
+                {
+                    return control.Theme;
+                }
+
+                node = node.GetParent();
+            }
+
+            SceneTree tree = from?.GetTree();
+            if (tree?.Root != null)
+            {
+                return tree.Root.Theme ?? ThemeDB.GetProjectTheme();
+            }
+
+            return ThemeDB.GetProjectTheme();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 找主题出错：" + ex.Message);
+            return null;
+        }
     }
 
     public Button CreateEntryButton()
