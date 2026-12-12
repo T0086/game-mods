@@ -35,6 +35,15 @@ internal static class Snapshots
                 return 0;
             }
 
+            // 已经登记了「下次启动还原」时，不要再拿新存档覆盖快照——
+            // 否则按下按钮后游戏自己保存一次，快照就变成「按下那一刻」，回档就没意义了。
+            string pending = Path.Combine(dir, PendingName);
+            if (File.Exists(pending))
+            {
+                Log.Info("[MultiplayerSl] 已登记还原，这次存档不覆盖快照");
+                return 0;
+            }
+
             Directory.CreateDirectory(dir);
             int copied = 0;
             foreach (string name in RunFiles)
