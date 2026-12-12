@@ -65,6 +65,70 @@ internal static class SaveSnapshot
         }
     }
 
+    private const string PendingName = "restore.pending";
+
+    /// <summary>
+    /// F9 走这条路：不在快照当场覆盖存档。
+    ///
+    /// 原因：游戏退出/回主菜单时会自己再存一次，当场覆盖会被它冲掉。
+    /// 所以只留一个标记，等下次启动、在读档之前由 ApplyPendingRestoreIfAny 覆盖。
+    /// </summary>
+    public static void MarkRestorePending()
+    {
+        try
+        {
+            string dir = Dir;
+            if (dir == null || !Directory.Exists(dir))
+            {
+                Log.Info("[WishRoulette] SL：还没有快照可还原");
+                return;
+            }
+
+            bool any = RunFiles.Any(n => File.Exists(Path.Combine(dir, n + ".snap")));
+            if (!any)
+            {
+                Log.Info("[WishRoulette] SL：还没有快照可还原");
+                return;
+            }
+
+            File.WriteAllText(Path.Combine(dir, PendingName), DateTime.Now.ToString("O"));
+            Log.Info("[WishRoulette] SL：已登记「下次启动还原」。现在退出游戏，再启动时会把存档盖回最近一次快照");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] SL：登记还原出错：" + ex);
+        }
+    }
+
+    /// <summary>启动时调用：有还原标记就把快照盖回去（此时游戏还没读档）。</summary>
+    public static bool ApplyPendingRestoreIfAny()
+    {
+        try
+        {
+            string dir = Dir;
+            if (dir == null)
+            {
+                return false;
+            }
+
+            string marker = Path.Combine(dir, PendingName);
+            if (!File.Exists(marker))
+            {
+                return false;
+            }
+
+            int restored = RestoreLatest();
+            File.Delete(marker);
+            Log.Info($"[WishRoulette] SL：启动时已把存档还原到快照（{restored} 个文件），点「继续」就是战斗前那一局");
+            return restored > 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] SL：启动还原出错：" + ex);
+            return false;
+        }
+    }
+
     /// <summary>把最近一次快照盖回存档。返回还原了几个文件。</summary>
     public static int RestoreLatest()
     {
@@ -103,7 +167,7 @@ internal static class SaveSnapshot
     }
 }
 
-/// <summary>F7 = 开关心愿面板（兜底，按钮画不出来时也能用）；F8 = 手动拍快照；F9 = 还原最近一次快照。</summary>
+/// <summary>F7 = 开关心愿面板（兜底）；F8 = 手动拍快照；F9 = 登记「下次启动还原到最近一次快照」。</summary>
 internal sealed class SlHotkeyNode : Node
 {
     private bool _f7Down;
@@ -133,7 +197,7 @@ internal sealed class SlHotkeyNode : Node
             bool f9 = Input.IsKeyPressed(Key.F9);
             if (f9 && !_f9Down)
             {
-                SaveSnapshot.RestoreLatest();
+                SaveSnapshot.MarkRestorePending();
             }
 
             _f9Down = f9;

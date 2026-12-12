@@ -25,6 +25,20 @@ internal static class CaptureRunState
 internal static class Shared
 {
     public static IRunState CurrentRun;
+
+    private static bool _startupRestoreTried;
+
+    /// <summary>启动时（游戏读档之前）把上次 F9 登记的还原执行掉，只跑一次。</summary>
+    public static void TryStartupRestore()
+    {
+        if (_startupRestoreTried)
+        {
+            return;
+        }
+
+        _startupRestoreTried = true;
+        SaveSnapshot.ApplyPendingRestoreIfAny();
+    }
 }
 
 /// <summary>
