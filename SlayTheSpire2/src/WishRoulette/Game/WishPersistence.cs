@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using MegaCrit.Sts2.Core.Logging;
+
+namespace WishRoulette.Game;
+
+/// <summary>
+/// 心愿状态的落地：存到存档目录旁边的一个小文本文件里，跟着一起走。
+///
+/// 为什么不用游戏自己的存档机制：mod 没有注册进 SerializableRun 的入口，
+/// 硬塞会碰到迁移/校验；而这只影响「本机玩家的心愿」，不影响判定结果，
+/// 所以用侧文件最简单，也最不容易和游戏存档版本打架。
+///
+/// 定位方式：扫 %APPDATA%\SlayTheSpire2\steam\*\{modded,}\profile*\saves，
+/// 取最近写过的那个（单人用 profile1，多人也是同一层）。
+/// </summary>
+internal static class WishPersistence
+{
+    private const string FileName = "wishroulette.state";
+
+    private static string _resolvedDir;
+    private static object _savedForRun;
+
+    /// <summary>找到存档目录（带缓存）。找不到就返回 null，全部功能退化成「只在本次会话里记得」。</summary>
+    public static string SavesDir
+    {
+        get
+        {
+            if (_resolvedDir != null)
+            {
+                return _resolvedDir.Length == 0 ? null : _resolvedDir;
+            }
+
+            _resolvedDir = FindSavesDir() ?? string.Empty;
+            Log.Info($"[WishRoulette] 存档目录：{(_resolvedDir.Length == 0 ? "没找到" : _resolvedDir)}");
+            return _resolvedDir.Length == 0 ? null : _resolvedDir;
+        }
+    }
+
+    private static string FindSavesDir()
+    {
+        try
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string root = Path.Combine(appData, "SlayTheSpire2", "steam");
+            if (!Directory.Exists(root))
+            {
+                return null;
+            }
+
+            return Directory.GetDirectories(root)
+                .SelectMany(id => Directory.GetDirectories(id, "profile*", SearchOption.AllDirectories)
+                    .Where(p => string.Equals(Path.GetFileName(p), "saves", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(Path.GetFileName(Path.GetDirectoryName(p)), "saves", StringComparison.OrdinalIgnoreCase))
+                    .Select(p => string.Equals(Path.GetFileName(p), "saves", StringComparison.OrdinalIgnoreCase) ? p : Path.GetDirectoryName(p)))
+                .Where(Directory.Exists)
+                .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 找存档目录出错：" + ex);
+            return null;
+        }
+    }
+
+    private static string FilePath => SavesDir == null ? null : Path.Combine(SavesDir, FileName);
+
+    /// <summary>同一局只读一次；换局（run 对象变了）后允许再读。</summary>
+    public static void EnsureLoaded(object run)
+    {
+        if (run == null || ReferenceEquals(run, _savedForRun))
+        {
+            return;
+        }
+
+        _savedForRun = run;
+        Load();
+    }
+
+    public static void Load()
+    {
+        try
+        {
+            string path = FilePath;
+            if (path == null || !File.Exists(path))
+            {
+                return;
+            }
+
+            int loaded = 0;
+            foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                string[] parts = line.Split('|');
+                if (parts.Length < 4 || !ulong.TryParse(parts[0], out ulong netId))
+                {
+                    continue;
+                }
+
+                WishState state = WishStore.ForNetId(netId);
+                state.WishedCardId = parts[1];
+                int.TryParse(parts[2], out state.Pity);
+                state.HalfPriceNext = parts[3] == "1";
+                loaded++;
+            }
+
+            Log.Info($"[WishRoulette] 心愿状态读回 {loaded} 条");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 读心愿状态出错：" + ex);
+        }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            string path = FilePath;
+            if (path == null)
+            {
+                return;
+            }
+
+            var sb = new StringBuilder();
+            foreach (KeyValuePair<ulong, WishState> pair in WishStore.All())
+            {
+                WishState s = pair.Value;
+                sb.Append(pair.Key).Append('|')
+                  .Append(s.WishedCardId ?? string.Empty).Append('|')
+                  .Append(s.Pity).Append('|')
+                  .Append(s.HalfPriceNext ? '1' : '0')
+                  .Append('\n');
+            }
+
+            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 写心愿状态出错：" + ex);
+        }
+    }
+}

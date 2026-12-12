@@ -1,0 +1,358 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MegaCrit.Sts2.Core.Factories;
+using System.Threading.Tasks;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Entities.Gold;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
+using WishRoulette.Core;
+
+namespace WishRoulette.Game;
+
+/// <summary>
+/// 火堆上的「许愿轮盘」UI（纯文字版，先把机制跑通）。
+/// 结构：入口按钮 → 面板（心愿列表 + 三个投入开关 + 抽一次 + 结果）
+/// </summary>
+internal sealed class WishPanel
+{
+    private readonly Player _player;
+    private readonly List<WishCardOption> _cards;
+
+    private Control _root;
+    private Label _info;
+    private Label _result;
+    private VBoxContainer _cardList;
+    private Button _rollButton;
+    private Button _goldButton;
+    private CheckBox _hpCheck;
+    private CheckBox _maxHpCheck;
+
+    public WishPanel(Player player)
+    {
+        _player = player;
+        _cards = WishPool.BuildFor(player);
+    }
+
+    public void AttachTo(Control parent)
+    {
+        _root = new PanelContainer();
+        _root.Name = "WishRoulettePanel";
+        _root.Visible = false;
+        _root.SetAnchorsPreset(Control.LayoutPreset.Center);
+        _root.Position = new Vector2(280, 60);
+        _root.CustomMinimumSize = new Vector2(560, 520);
+        parent.AddChild(_root);
+
+        var box = new VBoxContainer();
+        _root.AddChild(box);
+
+        var title = new Label();
+        title.Text = "心愿轮盘（每个火堆一次）";
+        box.AddChild(title);
+
+        _info = new Label();
+        box.AddChild(_info);
+
+        var scroll = new ScrollContainer();
+        scroll.CustomMinimumSize = new Vector2(540, 300);
+        box.AddChild(scroll);
+
+        _cardList = new VBoxContainer();
+        _cardList.CustomMinimumSize = new Vector2(520, 0);
+        scroll.AddChild(_cardList);
+
+        var invest = new HBoxContainer();
+        box.AddChild(invest);
+
+        _goldButton = new Button();
+        _goldButton.Pressed += OnAddGoldStack;
+        invest.AddChild(_goldButton);
+
+        _hpCheck = new CheckBox();
+        _hpCheck.Text = "付血";
+        _hpCheck.Toggled += _ => RefreshInfo();
+        invest.AddChild(_hpCheck);
+
+        _maxHpCheck = new CheckBox();
+        _maxHpCheck.Text = "扣血上限";
+        _maxHpCheck.Toggled += _ => RefreshInfo();
+        invest.AddChild(_maxHpCheck);
+
+        var row = new HBoxContainer();
+        box.AddChild(row);
+
+        _rollButton = new Button();
+        _rollButton.Pressed += OnRollPressed;
+        row.AddChild(_rollButton);
+
+        var close = new Button();
+        close.Text = "关闭";
+        close.Pressed += () => _root.Visible = false;
+        row.AddChild(close);
+
+        _result = new Label();
+        box.AddChild(_result);
+
+        RebuildCardList();
+        RefreshInfo();
+    }
+
+    public Button CreateEntryButton()
+    {
+        var button = new Button();
+        button.Text = "许愿";
+        button.Pressed += () =>
+        {
+            _root.Visible = !_root.Visible;
+            RefreshInfo();
+        };
+        return button;
+    }
+
+    // ---------------------------------------------------------------- 心愿列表
+
+    private void RebuildCardList()
+    {
+        foreach (Node child in _cardList.GetChildren())
+        {
+            child.QueueFree();
+        }
+
+        WishState state = WishStore.For(_player);
+        foreach (WishCardOption option in _cards)
+        {
+            var button = new Button();
+            button.Text = option.Title;
+            button.Alignment = HorizontalAlignment.Left;
+            if (state.WishedCardId == option.Id)
+            {
+                button.Text = "★ " + button.Text;
+            }
+
+            string id = option.Id;
+            button.Pressed += () =>
+            {
+                WishState s = WishStore.For(_player);
+                s.WishedCardId = id;
+                Log.Info($"[WishRoulette] 心愿改成 {id}");
+                WishPersistence.Save();
+                RebuildCardList();
+                RefreshInfo();
+            };
+            _cardList.AddChild(button);
+        }
+    }
+
+    // ---------------------------------------------------------------- 投入
+
+    private void OnAddGoldStack()
+    {
+        WishState state = WishStore.For(_player);
+        if (state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks)
+        {
+            return;
+        }
+
+        state.GoldStacks++;
+        RefreshInfo();
+    }
+
+    private static readonly AccessTools.FieldRef<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int> MaxHpRef =
+        AccessTools.FieldRefAccess<MegaCrit.Sts2.Core.Entities.Creatures.Creature, int>("_maxHp");
+
+    private static ref int MaxHpOf(MegaCrit.Sts2.Core.Entities.Creatures.Creature creature) => ref MaxHpRef(creature);
+
+    private static int HpCostNow(Player player)
+    {
+        int maxHp = player?.Creature?.MaxHp ?? 0;
+        return Math.Max(1, maxHp * WishMath.HpCostPercent / 100);
+    }
+
+    private int GoldCostNow(WishState state) => WishMath.GoldPrice(state.HalfPriceNext) * state.GoldStacks;
+
+    // ---------------------------------------------------------------- 抽
+
+    private void RefreshInfo()
+    {
+        WishState state = WishStore.For(_player);
+        string wish = string.IsNullOrEmpty(state.WishedCardId) ? "（还没选）" : CardTitle(state.WishedCardId);
+        int chance = WishMath.Chance(state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
+
+        _info.Text = $"心愿：{wish}\n愿力：{state.Pity}　金币：{_player.Gold}　" +
+                     $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}\n" +
+                     $"这次概率：{chance}%" + (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
+
+        _goldButton.Text = state.HalfPriceNext
+            ? $"投钱 +{WishMath.GoldBonus}%（半价 {WishMath.GoldPrice(true)}×{state.GoldStacks + 1}）"
+            : $"投钱 +{WishMath.GoldBonus}%（{WishMath.GoldPrice(false)}×{state.GoldStacks + 1}）";
+        _goldButton.Disabled = state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks;
+
+        _hpCheck.ButtonPressed = state.PayHp;
+        _hpCheck.Text = $"付血 -{HpCostNow(_player)}（+{WishMath.HpBonus}%）";
+        _hpCheck.Disabled = state.RolledThisRestSite;
+
+        _maxHpCheck.ButtonPressed = state.PayMaxHp;
+        _maxHpCheck.Text = $"扣血上限 {WishMath.MaxHpCost}（+{WishMath.MaxHpBonus}%）";
+        _maxHpCheck.Disabled = state.RolledThisRestSite;
+
+        _rollButton.Disabled = state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId);
+        _rollButton.Text = $"抽一次（费用 {GoldCostNow(state)} 金）";
+    }
+
+    private async void OnRollPressed()
+    {
+        try
+        {
+            WishState state = WishStore.For(_player);
+            if (state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId))
+            {
+                return;
+            }
+
+            int goldCost = GoldCostNow(state);
+            if (_player.Gold < goldCost)
+            {
+                SetResult($"金币不够：要 {goldCost}，身上 {_player.Gold}");
+                return;
+            }
+
+            int hpCost = state.PayHp ? HpCostNow(_player) : 0;
+            if (hpCost > 0 && (_player.Creature?.CurrentHp ?? 0) <= hpCost)
+            {
+                SetResult("血不够付这一抽（至少留 1 点）");
+                return;
+            }
+
+            if (state.PayMaxHp && (_player.Creature?.MaxHp ?? 0) <= WishMath.MaxHpCost)
+            {
+                SetResult("血上限不够再扣了");
+                return;
+            }
+
+            // 先把代价收掉，再抽（抽之前就定死这次的机会，避免抽完再扣导致状态不一致）
+            if (goldCost > 0)
+            {
+                await PlayerCmd.LoseGold((decimal)goldCost, _player, GoldLossType.Spent);
+            }
+
+            if (hpCost > 0)
+            {
+                int afterHp = Math.Max(1, (_player.Creature?.CurrentHp ?? 1) - hpCost);
+                await CreatureCmd.SetCurrentHp(_player.Creature, afterHp);
+            }
+
+            if (state.PayMaxHp)
+            {
+                int newMax = Math.Max(1, (_player.Creature?.MaxHp ?? 1) - WishMath.MaxHpCost);
+                MaxHpOf(_player.Creature) = newMax;
+                if ((_player.Creature?.CurrentHp ?? 0) > newMax)
+                {
+                    await CreatureCmd.SetCurrentHp(_player.Creature, newMax);
+                }
+
+                Log.Info($"[WishRoulette] 血上限扣到 {newMax}（小怪房内的同步待多人验证）");
+            }
+
+            int chance = WishMath.Chance(state.GoldStacks, state.PayHp, state.PayMaxHp, state.Pity);
+            state.HalfPriceNext = false;       // 半价只在这一次生效
+
+            var rng = new Random(System.Environment.TickCount ^ (int)_player.NetId);
+            bool hit = WishMath.Hit(chance, rng);
+            state.RolledThisRestSite = true;
+
+            if (hit)
+            {
+                state.Pity = WishMath.AfterHit(state.Pity);
+                SetResult($"中了！（{chance}%）");
+                Log.Info($"[WishRoulette] 抽中 {state.WishedCardId}（{chance}%），立刻开奖励界面");
+
+                CardModel card = WishPool.FindCard(_player, state.WishedCardId);
+                if (card != null)
+                {
+                    CardCreationOptions options = CardCreationOptions.ForRoom(_player, RoomType.Monster);
+                    var reward = new CardReward(
+                        new List<CardModel> { card },
+                        CardCreationSource.Other,
+                        _player,
+                        options);
+                    await RewardsCmd.OfferCustom(_player, new List<Reward> { reward });
+                }
+                else
+                {
+                    Log.Error($"[WishRoulette] 心愿牌 {state.WishedCardId} 找不到了，这次没发出去");
+                }
+            }
+            else
+            {
+                state.Pity = WishMath.AfterMiss(state.Pity);
+                WishMath.Consolation consolation = WishMath.PickConsolation(rng);
+                string extra = string.Empty;
+                if (consolation == WishMath.Consolation.HalfPrice)
+                {
+                    state.HalfPriceNext = true;
+                    extra = "下次半价";
+                }
+                else
+                {
+                    int heal = Math.Max(1, (_player.Creature?.MaxHp ?? 0) * WishMath.HealPercent / 100);
+                    int afterHeal = Math.Min(_player.Creature?.MaxHp ?? 1, (_player.Creature?.CurrentHp ?? 1) + heal);
+                    await CreatureCmd.SetCurrentHp(_player.Creature, afterHeal);
+                    extra = $"回了 {heal} 血";
+                }
+
+                SetResult($"没中（{chance}%）→ 愿力 {state.Pity}，{extra}；另给一张随机安慰牌（可跳过）");
+                Log.Info($"[WishRoulette] 没中（{chance}%）→ {extra}，愿力 {state.Pity}，发安慰牌");
+
+                CardCreationOptions consolationOptions = CardCreationOptions.ForRoom(_player, RoomType.Monster);
+                var consolationCards = CardFactory.CreateForReward(_player, 1, consolationOptions).ToList();
+                if (consolationCards.Count > 0)
+                {
+                    var consolationReward = new CardReward(
+                        consolationCards.Select(c => c.Card),
+                        CardCreationSource.Other,
+                        _player,
+                        consolationOptions);
+                    await RewardsCmd.OfferCustom(_player, new List<Reward> { consolationReward });
+                }
+            }
+
+            WishPersistence.Save();
+            RefreshInfo();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 抽奖出错：" + ex);
+            SetResult("抽奖出错，看日志");
+        }
+    }
+
+    /// <summary>把心愿 id 翻成卡名；找不到就退回 id。</summary>
+    private string CardTitle(string id)
+    {
+        foreach (WishCardOption option in _cards)
+        {
+            if (option.Id == id)
+            {
+                return option.Title;
+            }
+        }
+
+        return id;
+    }
+
+    private void SetResult(string text)
+    {
+        if (_result != null)
+        {
+            _result.Text = text;
+        }
+    }
+}
