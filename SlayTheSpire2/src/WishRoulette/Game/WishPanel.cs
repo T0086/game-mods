@@ -528,23 +528,7 @@ internal sealed class WishPanel
                     _root.Visible = false;
                 }
 
-                CardModel card = WishPool.FindCard(_player, state.WishedCardId);
-                if (card != null)
-                {
-                    CardCreationOptions options = CardCreationOptions.ForRoom(_player, RoomType.Monster);
-                    // 池子里那张是「模板」，必须 ToMutable 才能进牌堆；否则拿到的是全局原型，
-                    // 升级/附魔会改到模型库上（跨局、跨玩家的脏数据）
-                    var reward = new CardReward(
-                        new List<CardModel> { card.ToMutable() },
-                        CardCreationSource.Other,
-                        _player,
-                        options);
-                    await RewardsCmd.OfferCustom(_player, new List<Reward> { reward });
-                }
-                else
-                {
-                    Log.Error($"[WishRoulette] 心愿牌 {state.WishedCardId} 找不到了，这次没发出去");
-                }
+                await WishGrant.OfferWishCard(_player, state.WishedCardId);
             }
             else
             {
@@ -567,17 +551,7 @@ internal sealed class WishPanel
                 SetResult($"没中（{chance}%）→ 愿力 {state.Pity}，{extra}；另给一张随机安慰牌（可跳过）");
                 Log.Info($"[WishRoulette] 没中（{chance}%）→ {extra}，愿力 {state.Pity}，发安慰牌");
 
-                CardCreationOptions consolationOptions = CardCreationOptions.ForRoom(_player, RoomType.Monster);
-                var consolationCards = CardFactory.CreateForReward(_player, 1, consolationOptions).ToList();
-                if (consolationCards.Count > 0)
-                {
-                    var consolationReward = new CardReward(
-                        consolationCards.Select(c => c.Card),
-                        CardCreationSource.Other,
-                        _player,
-                        consolationOptions);
-                    await RewardsCmd.OfferCustom(_player, new List<Reward> { consolationReward });
-                }
+                await WishGrant.OfferConsolationCard(_player);
             }
 
             WishPersistence.Save();

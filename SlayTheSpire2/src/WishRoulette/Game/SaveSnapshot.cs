@@ -167,9 +167,10 @@ internal static class SaveSnapshot
     }
 }
 
-/// <summary>F6 = 把心愿状态写进日志；F7 = 开关心愿面板（兜底）；F8 = 手动拍快照；F9 = 登记「下次启动还原」。</summary>
+/// <summary>F5 = 自测（跳过一次抽奖，直接发心愿牌看奖励界面）；F6 = 把心愿状态写进日志；F7 = 开关心愿面板（兜底）；F8 = 手动拍快照；F9 = 登记「下次启动还原」。</summary>
 internal sealed class SlHotkeyNode : Node
 {
+    private bool _f5Down;
     private bool _f6Down;
     private bool _f7Down;
     private bool _f8Down;
@@ -179,6 +180,14 @@ internal sealed class SlHotkeyNode : Node
     {
         try
         {
+            bool f5 = Input.IsKeyPressed(Key.F5);
+            if (f5 && !_f5Down)
+            {
+                WishSelfTest.Run();
+            }
+
+            _f5Down = f5;
+
             bool f6 = Input.IsKeyPressed(Key.F6);
             if (f6 && !_f6Down)
             {
