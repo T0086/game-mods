@@ -30,7 +30,7 @@ internal sealed class WishPanel
     private Label _info;
     private Label _result;
     private OptionButton _wishDropdown;
-    private Label _wishDesc;
+    private RichTextLabel _wishDesc;
     private Button _rollButton;
     private Button _goldButton;
     private Button _hpCheck;
@@ -134,10 +134,13 @@ internal sealed class WishPanel
         };
         box.AddChild(_wishDropdown);
 
-        _wishDesc = new Label();
+        _wishDesc = new RichTextLabel();
+        _wishDesc.BbcodeEnabled = true;
+        _wishDesc.FitContent = false;
+        _wishDesc.ScrollActive = false;
         _wishDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _wishDesc.CustomMinimumSize = new Vector2(560, 56);
-        _wishDesc.AddThemeFontSizeOverride("font_size", 12);
+        _wishDesc.CustomMinimumSize = new Vector2(520, 78);
+        _wishDesc.AddThemeFontSizeOverride("normal_font_size", 12);
 
         var descRow = new HBoxContainer();
         descRow.AddThemeConstantOverride("separation", 10);
@@ -465,6 +468,26 @@ internal sealed class WishPanel
         }
     }
 
+    /// <summary>
+    /// 游戏的行内图在文本里就是 res:// 贴图路径（有时包在 &lt;img src="..."&gt; 里）。
+    /// 包成 BBCode 交给 RichTextLabel 画——这就是官方那条路，不用一张张画图标。
+    /// </summary>
+    private static string InlineIconsToBbcode(string s)
+    {
+        if (string.IsNullOrEmpty(s))
+        {
+            return s;
+        }
+
+        // 只认到 .png 为止：SmartFormat 吐出来的两段路径会粘在一起
+        // （a.pngres:/images/... 这种），按扩展名切才切得干净
+        string bb = System.Text.RegularExpressions.Regex.Replace(
+            s, @"res://[\w\-/\.]+\.png", m => "[img]" + m.Value + "[/img]");
+        // SmartFormat 有时把同一个图吐两遍（路径粘在一起），这里把相邻重复的合并成一个
+        bb = System.Text.RegularExpressions.Regex.Replace(bb, @"(\[img\][^\[]+\[/img\])\1+", "$1");
+        return bb;
+    }
+
     private void PersistRun()
     {
         try
@@ -690,9 +713,10 @@ internal sealed class WishPanel
 
         // 只去富文本标签，保留真实数值；同时清掉 res:// 贴图路径和 <img> 这类标记
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"<[^>]*>", string.Empty);
-        desc = System.Text.RegularExpressions.Regex.Replace(desc, @"res://[^\s\]\)，。]*", string.Empty);
+        // 先把游戏富文本标签清掉，最后再把贴图路径包成 BBCode（顺序反了 [img] 会被当标签删掉）
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\[/?[a-zA-Z][^\]]*\]", string.Empty);
         desc = System.Text.RegularExpressions.Regex.Replace(desc, @"\s+", " ").Trim();
+        desc = InlineIconsToBbcode(desc);
 
         return string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";
     }
