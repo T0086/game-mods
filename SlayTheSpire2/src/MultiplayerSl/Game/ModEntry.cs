@@ -23,7 +23,7 @@ namespace MultiplayerSl;
 public static class ModEntry
 {
     public const string ModId = "MultiplayerSl";
-    public const string Version = "2.2.0";
+    public const string Version = "2.3.0";
 
     public static void Initialize()
     {
@@ -104,6 +104,18 @@ internal static class PauseMenuButton
     {
         try
         {
+            // 多人局不挂这个按钮。
+            // 多人局内回档试过三次：先是只换 RunState 界面不刷新，后来补上 CleanUp + LoadRun，
+            // 又卡在 SaveManager.LoadRunSave() 读错文件（读成单人的 current_run.save），
+            // 把错的存档写回正式位置、覆盖好档。成本已经超过收益，功能停用。
+            // 多人想换局请用「多人存档槽」——它走「退出重进」那条路，是验证过的。
+            if (RunManager.Instance?.NetService != null
+                && RunManager.Instance.NetService.Type != NetGameType.Singleplayer)
+            {
+                Log.Info("[MultiplayerSl] 多人局：局内回档已停用，不挂按钮（换局请用「多人存档槽」）");
+                return;
+            }
+
             if (__instance.HasNode("MultiplayerSlButton"))
             {
                 return;
@@ -371,6 +383,13 @@ internal static class HookRoomEntered
         try
         {
             if (__result == null)
+            {
+                return;
+            }
+
+            // 多人局不再拍快照：局内回档已停用，拍了也没人用，还多一层文件复制。
+            if (RunManager.Instance?.NetService != null
+                && RunManager.Instance.NetService.Type != NetGameType.Singleplayer)
             {
                 return;
             }

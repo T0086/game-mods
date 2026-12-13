@@ -1,0 +1,12 @@
+{
+  "id": "WindowFix",
+  "name": "窗口归位",
+  "author": "空游",
+  "description": "启动后检查全屏窗口是否落在主屏且尺寸正确；不对就重刷一次全屏，正常时不动。",
+  "version": "0.1.1",
+  "min_game_version": "0.111.1",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}

@@ -188,26 +188,14 @@ internal static class RoomSnap
                 return false;
             }
 
-            RunState restored = RunState.FromSerializable(result.SaveData);
-            Log.Info($"[MultiplayerSl] 房间快照已读入（层 {restored.TotalFloor}，幕 {restored.CurrentActIndex}）");
-
-            RunState old = GetState(run);
-            SetState(run, restored);
-            Log.Info("[MultiplayerSl] RunManager.State 已替换");
-
-            // 战斗内状态推给所有人
-            try
-            {
-                run.CombatStateSynchronizer?.StartSync();
-                Log.Info("[MultiplayerSl] CombatStateSynchronizer.StartSync 已调");
-            }
-            catch (Exception ex)
-            {
-                Log.Error("[MultiplayerSl] StartSync 失败：" + ex.Message);
-            }
-
-            Log.Info($"[MultiplayerSl] 房间回滚完成（旧层 {old?.TotalFloor} → 新层 {restored.TotalFloor}）");
-            return true;
+            // 只换 State 不会刷新界面——Godot 的房间节点还是按旧状态建的，
+            // 所以玩家看到的是「按了没反应」。把剩下的交给 MpRestart：
+            //   CleanUp 清掉当前房间 → 重新读档 → SetUpSavedMultiplayer → LoadRun
+            // LoadRun 那一步才是真正按新状态重建房间界面。
+            Log.Info("[MultiplayerSl] 快照已贴好，交给完整重载（含界面重建）");
+            bool ok = await MpRestart.RestartFromDisk();
+            Log.Info($"[MultiplayerSl] 完整重载返回：{ok}");
+            return ok;
         }
         catch (Exception ex)
         {

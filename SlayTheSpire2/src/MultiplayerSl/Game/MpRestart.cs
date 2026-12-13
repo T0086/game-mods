@@ -55,17 +55,12 @@ internal static class MpRestart
             }
 
             Log.Info($"[MultiplayerSl] 多人即时回档开始（net={net.Type}）");
-            try
-            {
-                NRunMusicController.Instance?.StopMusic();
-            }
-            catch (Exception ex)
-            {
-                Log.Error("[MultiplayerSl] 停音乐失败：" + ex.Message);
-            }
 
-            run.CleanUp(true);
-
+            // 读档必须在 CleanUp 之前。
+            // CleanUp(true) 会把 RunManager 清成「没有局」的状态，之后 SaveManager.LoadRunSave()
+            // 会走单人路径去读 current_run.save——实测读进来的是单人铁甲战士那份，
+            // 塞进 SetUpSavedMultiplayer 就报 "Local player not found in player collection"。
+            // 还没清场时读，它才按联机局去找 current_run_mp.save。
             ReadSaveResult<SerializableRun> result = SaveManager.Instance.LoadRunSave();
             if (!result.Success || result.SaveData == null)
             {
@@ -76,7 +71,31 @@ internal static class MpRestart
 
             SerializableRun save = result.SaveData;
             RunState state = RunState.FromSerializable(save);
-            Log.Info($"[MultiplayerSl] 存档读入：{save.Players?.Count ?? 0} 个玩家");
+
+            int savePlayers = save.Players?.Count ?? 0;
+            Log.Info($"[MultiplayerSl] 存档读入：{savePlayers} 个玩家");
+
+            // 防护：这是多人的即时回档，读到的存档必须至少有 2 个玩家。
+            // 之前读到单人存档（1 人）还往下走，SetUpSavedMultiplayer 抛异常之前
+            // 已经把错存档写回正式位置，把好档覆盖了。
+            if (savePlayers < 2)
+            {
+                Log.Error($"[MultiplayerSl] 读到的存档只有 {savePlayers} 个玩家，不是多人局存档——"
+                    + "LoadRunSave() 走了单人路径。中止，不写任何文件");
+                DumpSaveManagerMethods();
+                return false;
+            }
+
+            try
+            {
+                NRunMusicController.Instance?.StopMusic();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[MultiplayerSl] 停音乐失败：" + ex.Message);
+            }
+
+            run.CleanUp(true);
 
             var listener = new HostLobbyListener();
             var lobby = new LoadRunLobby(net, listener, save);
@@ -116,6 +135,59 @@ internal static class MpRestart
         finally
         {
             _running = false;
+        }
+    }
+
+    /// <summary>
+    /// 把 SaveManager / SavePaths 里跟读档、路径有关的方法打到日志里。
+    /// 目的是搞清楚为什么 LoadRunSave() 在游戏内调时读的是单人的 current_run.save，
+    /// 而不是多人的 current_run_mp.save——摸清了才能改成按路径直接读。
+    /// </summary>
+    private static void DumpSaveManagerMethods()
+    {
+        try
+        {
+            Type[] types = { typeof(SaveManager), typeof(SavePaths) };
+            foreach (Type t in types)
+            {
+                if (t == null)
+                {
+                    continue;
+                }
+
+                Log.Info($"[MultiplayerSl] === {t.FullName} 的方法 ===");
+                System.Reflection.MethodInfo[] ms = t.GetMethods(
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static);
+                foreach (System.Reflection.MethodInfo m in ms)
+                {
+                    string n = m.Name;
+                    if (n.IndexOf("Load", StringComparison.Ordinal) < 0
+                        && n.IndexOf("Read", StringComparison.Ordinal) < 0
+                        && n.IndexOf("Save", StringComparison.Ordinal) < 0
+                        && n.IndexOf("Path", StringComparison.Ordinal) < 0)
+                    {
+                        continue;
+                    }
+
+                    var ps = new System.Text.StringBuilder();
+                    foreach (System.Reflection.ParameterInfo p in m.GetParameters())
+                    {
+                        if (ps.Length > 0)
+                        {
+                            ps.Append(", ");
+                        }
+
+                        ps.Append(p.ParameterType.Name).Append(' ').Append(p.Name);
+                    }
+
+                    Log.Info($"    {m.ReturnType.Name} {n}({ps})");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSl] 转储方法出错：" + ex.Message);
         }
     }
 }
