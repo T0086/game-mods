@@ -24,6 +24,7 @@ internal sealed class WishPanel
 
     private readonly Player _player;
     private List<WishCardOption> _cards;
+    private List<WishRelicOption> _relics;
     private WishPoolSource _source = WishPoolSource.Character;
 
     private Control _root;
@@ -292,6 +293,25 @@ internal sealed class WishPanel
         try
         {
             WishState state = WishStore.For(_player);
+            // 閬楃墿姹狅細鑺?50 閲戣В閿侊紙鏈眬涓€娆★級
+            if (source == WishPoolSource.Relics && !state.UnlockedRelics)
+            {
+                if (_player.Gold < WishMath.RelicUnlock)
+                {
+                    SetResult($"瑙ｉ攣閬楃墿瑕?{WishMath.RelicUnlock} 閲戯紝韬笂鍙湁 {_player.Gold}");
+                    return;
+                }
+
+                await PlayerCmd.LoseGold((decimal)WishMath.RelicUnlock, _player, GoldLossType.Spent);
+                state.UnlockedRelics = true;
+                WishPersistence.Save();
+                RebuildCharItems();
+                SetResult($"瑙ｉ攣閬楃墿姹狅紙{WishMath.RelicUnlock} 閲戯紝鏈眬鏈夋晥锛?);
+                Log.Info($"[WishRoulette] 瑙ｉ攣閬楃墿姹狅紙{WishMath.RelicUnlock} 閲戯級");
+                SwitchToRelics();
+                return;
+            }
+
             if (source == WishPoolSource.Colorless && !state.UnlockedColorless)
             {
                 if (_player.Gold < WishMath.ColorlessUnlock)
@@ -340,6 +360,34 @@ internal sealed class WishPanel
 
         _wishDropdown.Clear();
         WishState state = WishStore.For(_player);
+
+        // 遗物模式：下拉里列遗物，不是卡
+        if (_source == WishPoolSource.Relics && _relics != null)
+        {
+            int relicSel = -1;
+            for (int i = 0; i < _relics.Count; i++)
+            {
+                WishRelicOption relic = _relics[i];
+                _wishDropdown.AddItem($"{relic.Title} [{relic.Tag}]", i);
+                if (relic.Id == state.WishedCardId)
+                {
+                    relicSel = i;
+                }
+            }
+
+            if (relicSel >= 0)
+            {
+                _wishDropdown.Select(relicSel);
+                _descId = _relics[relicSel].Id;
+            }
+            else if (_relics.Count > 0)
+            {
+                _descId = _relics[0].Id;
+            }
+
+            return;
+        }
+
         int selectIndex = -1;
         for (int i = 0; i < _cards.Count; i++)
         {
@@ -362,6 +410,16 @@ internal sealed class WishPanel
         }
     }
 
+    private void SwitchToRelics()
+    {
+        _source = WishPoolSource.Relics;
+        _relics = WishRelicPool.Build(_player);
+        Log.Info($"[WishRoulette] 心愿池切成遗物，{_relics.Count} 件");
+        RebuildDropdown();
+        RefreshInfo();
+        SetResult($"遗物池共 {_relics.Count} 件（安慰奖不会发遗物）");
+    }
+
     private void RebuildCharItems()
     {
         if (_charDropdown == null)
@@ -379,6 +437,11 @@ internal sealed class WishPanel
                 ? "无色牌（已解锁）"
                 : $"无色牌（{WishMath.ColorlessUnlock} 金）", 1);
         _charDropdown.SetItemMetadata(1, "colorless");
+
+        _charDropdown.AddItem(state.UnlockedRelics
+                ? "遗物（已解锁）"
+                : $"遗物（{WishMath.RelicUnlock} 金）", _charDropdown.ItemCount);
+        _charDropdown.SetItemMetadata(_charDropdown.ItemCount - 1, "relics");
 
         foreach ((string id, string name) in WishPool.OtherCharacters(_player))
         {
@@ -401,6 +464,18 @@ internal sealed class WishPanel
                 _cards = WishPool.BuildFor(_player, _source);
                 RebuildDropdown();
                 RefreshInfo();
+                return;
+            }
+
+            if (meta == "relics")
+            {
+                if (!state.UnlockedRelics)
+                {
+                    SetResult($"遗物还没解锁，点右边的「解锁」（{WishMath.RelicUnlock} 金）");
+                    return;
+                }
+
+                SwitchToRelics();
                 return;
             }
 
@@ -1051,7 +1126,20 @@ internal sealed class WishPanel
                     _root.Visible = false;
                 }
 
-                await WishGrant.OfferWishCard(_player, state.WishedCardId);
+                WishRelicOption pickedRelic = null;
+                if (_relics != null)
+                {
+                    pickedRelic = _relics.Find(r => r.Id == state.WishedCardId);
+                }
+
+                if (pickedRelic != null)
+                {
+                    await WishGrant.OfferWishRelic(_player, pickedRelic.Model);
+                }
+                else
+                {
+                    await WishGrant.OfferWishCard(_player, state.WishedCardId);
+                }
             }
             else
             {

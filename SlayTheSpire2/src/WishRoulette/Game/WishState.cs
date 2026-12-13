@@ -47,6 +47,9 @@ internal sealed class WishState
     /// <summary>本局是否已经解锁其他角色池。</summary>
     public bool UnlockedOthers;
 
+    /// <summary>这一局是否解锁了遗物池（花 50 金，每局重来）。</summary>
+    public bool UnlockedRelics;
+
     /// <summary>这一局已经花钱解锁过的其他角色池（按角色 id 记，每个 75 金）。</summary>
     public System.Collections.Generic.HashSet<string> UnlockedCharacterPools = new System.Collections.Generic.HashSet<string>();
 

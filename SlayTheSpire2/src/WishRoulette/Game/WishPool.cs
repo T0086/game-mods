@@ -18,6 +18,9 @@ internal enum WishPoolSource
 
     /// <summary>其他角色（每局第一次解锁要钱，比无色贵）。</summary>
     Others,
+
+    /// <summary>遗物（每局花 50 金解锁；安慰奖不含遗物）。</summary>
+    Relics,
 }
 
 /// <summary>心愿牌的选取结果。</summary>

@@ -122,6 +122,7 @@ internal static class WishPersistence
                 {
                     // 解锁不覆盖内存：金币回滚时，解锁跟着这一局的进度走
                     state.UnlockedOthers = parts[5] == "1";
+                state.UnlockedRelics = parts.Length > 6 && parts[6] == "1";
                 }
 
                 if (parts.Length >= 7)
@@ -356,6 +357,8 @@ internal static class WishPersistence
                   .Append(false ? '1' : '0')
                   .Append('|')
                   .Append(s.UnlockedOthers ? '1' : '0')
+                .Append('\t')
+                .Append(s.UnlockedRelics ? '1' : '0')
                   .Append('|')
                   .Append(s.LastRolledKey ?? string.Empty)
                   .Append('|')

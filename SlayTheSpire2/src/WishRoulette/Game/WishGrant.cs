@@ -101,4 +101,25 @@ internal static class WishGrant
             Log.Error("[WishRoulette] 发放安慰牌出错：" + ex);
         }
     }
+
+    /// <summary>中了遗物：直接发一件指定遗物的奖励。</summary>
+    public static async System.Threading.Tasks.Task OfferWishRelic(Player player, RelicModel relic)
+    {
+        try
+        {
+            if (relic == null)
+            {
+                Log.Error("[WishRoulette] 要发的遗物是空的");
+                return;
+            }
+
+            var reward = new MegaCrit.Sts2.Core.Rewards.RelicReward(relic, player);
+            Log.Info($"[WishRoulette] 发放心愿遗物 {relic.Id}");
+            await RewardsCmd.OfferCustom(player, new List<Reward> { reward });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 发放心愿遗物出错：" + ex);
+        }
+    }
 }
