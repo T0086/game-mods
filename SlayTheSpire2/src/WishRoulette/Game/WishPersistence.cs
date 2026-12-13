@@ -184,13 +184,35 @@ internal static class WishPersistence
                 return null;
             }
 
+            string best = null;
+            DateTime bestTime = DateTime.MinValue;
             foreach (string f in Directory.GetFiles(root, "current_run.save", SearchOption.AllDirectories))
             {
-                if (f.Replace('\\', '/').Contains("/mods/"))
+                string norm = f.Replace('\\', '/');
+                bool modded = norm.Contains("/modded/");
+                DateTime wt = File.GetLastWriteTimeUtc(f);
+                // 优先 modded 存档；同类里取最新的那份
+                if (best == null)
                 {
-                    return f;
+                    best = f;
+                    bestTime = wt;
+                    continue;
+                }
+
+                bool bestModded = best.Replace('\\', '/').Contains("/modded/");
+                if (modded && !bestModded)
+                {
+                    best = f;
+                    bestTime = wt;
+                }
+                else if (modded == bestModded && wt > bestTime)
+                {
+                    best = f;
+                    bestTime = wt;
                 }
             }
+
+            return best;
         }
         catch (Exception)
         {
@@ -266,8 +288,14 @@ internal static class WishPersistence
         {
             string h = SaveHash();
             string map = UnlockMapPath();
-            if (h == null || map == null || !File.Exists(map))
+            if (h == null || map == null)
             {
+                return;
+            }
+
+            if (!File.Exists(map))
+            {
+                SnapshotUnlocks(s);
                 return;
             }
 
@@ -296,6 +324,9 @@ internal static class WishPersistence
                 Log.Info($"[WishRoulette] 解锁已按存档恢复（{h}）：角色 {s.UnlockedCharacterPools.Count} 个");
                 return;
             }
+
+            // 这份存档没记录过 → 说明是新的存档点，把当前解锁挂上去
+            SnapshotUnlocks(s);
         }
         catch (Exception ex)
         {
