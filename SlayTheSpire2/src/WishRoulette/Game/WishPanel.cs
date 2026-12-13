@@ -23,8 +23,13 @@ internal sealed class WishPanel
     public static WishPanel Current { get; private set; }
 
     private readonly Player _player;
+    /// <summary>调试开关：true 时不限制「每个火堆一次」，可以反复抽。正式版关闭。</summary>
+    private const bool DebugNoRestSiteLimit = false;
+
     private List<WishCardOption> _cards;
     private List<WishRelicOption> _relics;
+    private OptionButton _filterDropdown;
+    private string _pendingUnlock = "self";
     private WishPoolSource _source = WishPoolSource.Character;
 
     private Control _root;
@@ -41,6 +46,7 @@ internal sealed class WishPanel
     private OptionButton _charDropdown;
     private string _charId;
     private string _descId;
+    private static readonly Dictionary<string, string> _descCache = new Dictionary<string, string>();
     private TextureRect _cardArt;
 
     public WishPanel(Player player)
@@ -75,7 +81,8 @@ internal sealed class WishPanel
         }
 
         Vector2 viewport = parent.GetViewportRect().Size;
-        const float panelW = 620f;
+        // 宽度跟着屏幕走：内容最宽时大约 760，屏幕再窄就压缩
+        float panelW = Math.Min(780f, Math.Max(420f, viewport.X - 80f));
         const float panelH = 330f;
         _root.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
         _root.Position = new Vector2(Math.Max(20f, viewport.X - panelW - 30f), 120f);
@@ -89,7 +96,7 @@ internal sealed class WishPanel
         _root.AddChild(box);
 
         var title = new Label();
-        title.Text = "心愿轮盘（每个火堆抽一次，一局只能拿一张心愿卡）";
+        title.Text = DebugNoRestSiteLimit ? "心愿轮盘（调试：同一火堆可反复抽，抽中后本局即锁）" : "心愿轮盘（每个火堆抽一次，一局只能拿一张心愿卡）";
         box.AddChild(title);
 
         _info = new Label();
@@ -117,10 +124,28 @@ internal sealed class WishPanel
         _cardArt.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered;
 
         _wishDropdown = new OptionButton();
-        _wishDropdown.CustomMinimumSize = new Vector2(560, 40);
+        _wishDropdown.CustomMinimumSize = new Vector2(420, 40);
         _wishDropdown.FitToLongestItem = false;
         _wishDropdown.ItemSelected += index =>
         {
+            // 遗物模式下下拉列的是遗物，不能拿 _cards 的索引（会取到卡牌、抽中发错东西）
+            if (_source == WishPoolSource.Relics)
+            {
+                if (_relics == null || index < 0 || index >= _relics.Count)
+                {
+                    return;
+                }
+
+                WishRelicOption relic = _relics[(int)index];
+                _descId = relic.Id;
+                WishState relState = WishStore.For(_player);
+                relState.WishedCardId = relic.Id;
+                Log.Info($"[WishRoulette] 心愿改成遗物 {relic.Title}（{relic.Id}）");
+                WishPersistence.Save();
+                RefreshInfo();
+                return;
+            }
+
             if (index < 0 || index >= _cards.Count)
             {
                 return;
@@ -133,14 +158,23 @@ internal sealed class WishPanel
             WishPersistence.Save();
             RefreshInfo();
         };
-        box.AddChild(_wishDropdown);
+        var filterRow = new HBoxContainer();
+        filterRow.AddThemeConstantOverride("separation", 8);
+        box.AddChild(filterRow);
+
+        // 奖励列表的筛选：只列已解锁的分类
+        _filterDropdown = new OptionButton();
+        _filterDropdown.CustomMinimumSize = new Vector2(150, 36);
+        _filterDropdown.ItemSelected += index => OnFilterPicked((int)index);
+        filterRow.AddChild(_filterDropdown);
+        filterRow.AddChild(_wishDropdown);
 
         _wishDesc = new RichTextLabel();
         _wishDesc.BbcodeEnabled = true;
         _wishDesc.FitContent = false;
         _wishDesc.ScrollActive = false;
         _wishDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _wishDesc.CustomMinimumSize = new Vector2(520, 78);
+        _wishDesc.CustomMinimumSize = new Vector2(400, 78);
         _wishDesc.AddThemeFontSizeOverride("normal_font_size", 12);
 
         var descRow = new HBoxContainer();
@@ -205,6 +239,7 @@ internal sealed class WishPanel
         }
 
         RebuildCharItems();
+        RebuildFilterItems();
         if (_charDropdown.ItemCount > 0)
         {
             _charDropdown.Select(0);
@@ -293,24 +328,7 @@ internal sealed class WishPanel
         try
         {
             WishState state = WishStore.For(_player);
-            // 遗物池：花 50 金解锁（本局一次）
-            if (source == WishPoolSource.Relics && !state.UnlockedRelics)
-            {
-                if (_player.Gold < WishMath.RelicUnlock)
-                {
-                    SetResult($"解锁遗物要 {WishMath.RelicUnlock} 金，身上只有 {_player.Gold}");
-                    return;
-                }
 
-                await PlayerCmd.LoseGold((decimal)WishMath.RelicUnlock, _player, GoldLossType.Spent);
-                state.UnlockedRelics = true;
-                WishPersistence.Save();
-                RebuildCharItems();
-                SetResult($"解锁遗物池（{WishMath.RelicUnlock} 金，本局有效）");
-                Log.Info($"[WishRoulette] 解锁遗物池（{WishMath.RelicUnlock} 金）");
-                SwitchToRelics();
-                return;
-            }
 
             if (source == WishPoolSource.Colorless && !state.UnlockedColorless)
             {
@@ -322,6 +340,7 @@ internal sealed class WishPanel
 
                 await PlayerCmd.LoseGold((decimal)WishMath.ColorlessUnlock, _player, GoldLossType.Spent);
                 state.UnlockedColorless = true;
+                RebuildFilterItems();
                 WishPersistence.Save();
                 Log.Info($"[WishRoulette] 解锁无色牌池（{WishMath.ColorlessUnlock} 金）");
             }
@@ -428,6 +447,32 @@ internal sealed class WishPanel
         }
 
         WishState state = WishStore.For(_player);
+
+        // 清掉历史脏数据：解锁列表里不属于任何角色的 id（早前把 "relics" 写进去过）
+        try
+        {
+            var valid = new HashSet<string>();
+            foreach (MegaCrit.Sts2.Core.Models.CharacterModel c in MegaCrit.Sts2.Core.Models.ModelDb.AllCharacters)
+            {
+                if (c != null)
+                {
+                    valid.Add(c.Id.ToString());
+                }
+            }
+
+            int before = state.UnlockedCharacterPools.Count;
+            state.UnlockedCharacterPools.RemoveWhere(id => !valid.Contains(id));
+            int removed = before - state.UnlockedCharacterPools.Count;
+            if (removed > 0)
+            {
+                WishPersistence.Save();
+                Log.Info($"[WishRoulette] 清掉 {removed} 个无效解锁 id");
+            }
+        }
+        catch (Exception)
+        {
+        }
+
         _charDropdown.Clear();
 
         _charDropdown.AddItem("本角色", 0);
@@ -452,7 +497,21 @@ internal sealed class WishPanel
         }
     }
 
-    private async void OnPoolPicked(int index)
+    private void OnPoolPicked(int index)
+    {
+        try
+        {
+            string meta = _charDropdown.GetItemMetadata(index).AsString();
+            _pendingUnlock = meta;
+            SetResult($"已选中「{meta}」，点右边「解锁」；已在下面的筛选里选分类看奖励");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 选池子出错：" + ex);
+        }
+    }
+
+    private async void OnPoolPickedLegacy(int index)
     {
         try
         {
@@ -505,22 +564,121 @@ internal sealed class WishPanel
         }
     }
 
+    private void OnFilterPicked(int index)
+    {
+        try
+        {
+            if (_filterDropdown == null)
+            {
+                return;
+            }
+
+            string meta = _filterDropdown.GetItemMetadata(index).AsString();
+            if (meta == "relics")
+            {
+                SwitchToRelics();
+                return;
+            }
+
+            _relics = null;
+            if (meta == "self")
+            {
+                _source = WishPoolSource.Character;
+                _cards = WishPool.BuildFor(_player, _source);
+            }
+            else if (meta == "colorless")
+            {
+                _source = WishPoolSource.Colorless;
+                _cards = WishPool.BuildFor(_player, _source);
+            }
+            else
+            {
+                _source = WishPoolSource.Others;
+                _cards = WishPool.BuildFor(_player, _source, meta);
+            }
+
+            Log.Info($"[WishRoulette] 筛选切成 {meta}，{_cards.Count} 张");
+            RebuildDropdown();
+            RefreshInfo();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 筛选出错：" + ex);
+        }
+    }
+
+    private void RebuildFilterItems()
+    {
+        if (_filterDropdown == null)
+        {
+            return;
+        }
+
+        WishState state = WishStore.For(_player);
+        _filterDropdown.Clear();
+        _filterDropdown.AddItem("本角色", 0);
+        _filterDropdown.SetItemMetadata(0, "self");
+
+        if (state.UnlockedColorless)
+        {
+            _filterDropdown.AddItem("无色牌", _filterDropdown.ItemCount);
+            _filterDropdown.SetItemMetadata(_filterDropdown.ItemCount - 1, "colorless");
+        }
+
+        foreach ((string id, string name) in WishPool.OtherCharacters(_player))
+        {
+            if (!state.UnlockedCharacterPools.Contains(id))
+            {
+                continue;
+            }
+
+            _filterDropdown.AddItem(name, _filterDropdown.ItemCount);
+            _filterDropdown.SetItemMetadata(_filterDropdown.ItemCount - 1, id);
+        }
+
+        if (state.UnlockedRelics)
+        {
+            _filterDropdown.AddItem("遗物", _filterDropdown.ItemCount);
+            _filterDropdown.SetItemMetadata(_filterDropdown.ItemCount - 1, "relics");
+        }
+
+        _filterDropdown.Select(0);
+    }
+
     private async void UnlockSelectedPool()
     {
         try
         {
-            int idx = _charDropdown.Selected;
-            if (idx < 0)
-            {
-                SetResult("先选一个池子再点解锁");
-                return;
-            }
-
-            string meta = _charDropdown.GetItemMetadata(idx).AsString();
+            string meta = _pendingUnlock;
             WishState state = WishStore.For(_player);
             if (meta == "self")
             {
                 SetResult("本角色不用解锁");
+                return;
+            }
+
+            if (meta == "relics")
+            {
+                if (state.UnlockedRelics)
+                {
+                    SetResult("遗物已经解锁过了");
+                    return;
+                }
+
+                if (_player.Gold < WishMath.RelicUnlock)
+                {
+                    SetResult($"解锁遗物要 {WishMath.RelicUnlock} 金，身上只有 {_player.Gold}");
+                    return;
+                }
+
+                await PlayerCmd.LoseGold((decimal)WishMath.RelicUnlock, _player, GoldLossType.Spent);
+                state.UnlockedRelics = true;
+                RebuildFilterItems();
+                WishPersistence.Save();
+                RebuildCharItems();
+                SwitchToRelics();
+                SetResult($"解锁遗物池（{WishMath.RelicUnlock} 金，本局有效）");
+                Log.Info($"[WishRoulette] 解锁遗物池（{WishMath.RelicUnlock} 金）");
                 return;
             }
 
@@ -644,6 +802,84 @@ internal sealed class WishPanel
         }
 
         return raw;
+    }
+
+    /// <summary>取遗物图标：先试 Instance 上的 Icon，再回退到 PackedIconPath / IconPath 资源路径。</summary>
+    private static Texture2D RelicIcon(RelicModel model)
+    {
+        try
+        {
+            System.Reflection.PropertyInfo iconProp = model.GetType().GetProperty(
+                "Icon",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            object icon = iconProp?.GetValue(model);
+            if (icon is Texture2D tex && tex != null)
+            {
+                return tex;
+            }
+        }
+        catch (Exception)
+        {
+            // Canonical 模型上读 Icon 会抛，正常，退回路径加载
+        }
+
+        foreach (string name in new[] { "PackedIconPath", "IconPath", "ResolvedBigIconPath", "BigIconPath" })
+        {
+            try
+            {
+                System.Reflection.PropertyInfo p = model.GetType().GetProperty(
+                    name,
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                string path = p?.GetValue(model) as string;
+                if (string.IsNullOrEmpty(path))
+                {
+                    continue;
+                }
+
+                string res = path.StartsWith("res://", StringComparison.Ordinal) ? path : "res://" + path.TrimStart('/');
+                if (ResourceLoader.Exists(res))
+                {
+                    Texture2D loaded = ResourceLoader.Load<Texture2D>(res);
+                    if (loaded != null)
+                    {
+                        return loaded;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>按属性名反射取遗物文本（RelicModel 的 Description 不是公开属性）。</summary>
+    private static string RelicText(RelicModel model, string propName)
+    {
+        try
+        {
+            System.Reflection.PropertyInfo p = model.GetType().GetProperty(
+                propName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            object v = p?.GetValue(model);
+            if (v == null)
+            {
+                return string.Empty;
+            }
+
+            System.Reflection.MethodInfo fmt = v.GetType().GetMethod("GetFormattedText", System.Type.EmptyTypes);
+            if (fmt != null)
+            {
+                return fmt.Invoke(v, null) as string ?? string.Empty;
+            }
+
+            return v.ToString() ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
     }
 
     private void FillDescription(string text)
@@ -834,15 +1070,16 @@ internal sealed class WishPanel
 
     // ---------------------------------------------------------------- 投入
 
+    /// <summary>投钱是一个开关：一个火堆只能「开/关」一次，不能叠多层。</summary>
     private void OnAddGoldStack()
     {
         WishState state = WishStore.For(_player);
-        if (state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks)
+        if (state.RolledThisRestSite && !DebugNoRestSiteLimit)
         {
             return;
         }
 
-        state.GoldStacks++;
+        state.GoldStacks = state.GoldStacks > 0 ? 0 : 1;
         RefreshInfo();
     }
 
@@ -887,7 +1124,40 @@ internal sealed class WishPanel
         _info.Text = $"心愿：{wish}　愿力：{state.Pity}　金币：{_player.Gold}　" +
                      $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}　" +
                      $"这次概率：{CurrentChance(state)}%" +
-                     (state.RolledThisRestSite ? "　（本火堆已抽）" : string.Empty);
+                     (state.GotWishThisRun ? "　（本局已拿过心愿）" : string.Empty) +
+                     (state.RolledThisRestSite && !DebugNoRestSiteLimit ? "　（本火堆已抽）" : string.Empty);
+
+        // 遗物模式：信息行与描述都换成遗物的
+        if (_source == WishPoolSource.Relics && _relics != null)
+        {
+            string rid = string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId;
+            WishRelicOption picked = _relics.Find(r => r.Id == rid);
+            if (picked != null)
+            {
+                string relicDesc = RelicText(picked.Model, "Description");
+                if (string.IsNullOrEmpty(relicDesc))
+                {
+                    relicDesc = RelicText(picked.Model, "DynamicDescription");
+                }
+
+                _info.Text = $"心愿：{picked.Title}　愿力：{state.Pity}　金币：{_player.Gold}　" +
+                             $"生命：{_player.Creature?.CurrentHp}/{_player.Creature?.MaxHp}　" +
+                             $"这次概率：{CurrentChance(state)}%" +
+                             (state.GotWishThisRun ? "　（本局已拿过心愿）" : string.Empty) +
+                     (state.RolledThisRestSite && !DebugNoRestSiteLimit ? "　（本火堆已抽）" : string.Empty);
+
+                FillDescription(string.IsNullOrEmpty(relicDesc)
+                        ? $"[{picked.Tag}] {picked.Title}\n（这件遗物没有描述文本）"
+                        : $"[{picked.Tag}] {picked.Title}\n{relicDesc}");
+                if (_cardArt != null)
+                {
+                    _cardArt.Texture = RelicIcon(picked.Model);
+                }
+
+                UpdateRollButton(state);
+                return;
+            }
+        }
 
         FillDescription(DescribeWish(string.IsNullOrEmpty(_descId) ? state.WishedCardId : _descId));
         if (_cardArt != null)
@@ -904,24 +1174,25 @@ internal sealed class WishPanel
         }
 
         int nowChance = CurrentChance(state);
-        int afterGold = ChanceWith(state, state.GoldStacks + 1, state.PayHp, state.PayMaxHp);
+        int afterGold = ChanceWith(state, state.GoldStacks > 0 ? 0 : 1, state.PayHp, state.PayMaxHp);
         int afterHp = ChanceWith(state, state.GoldStacks, !state.PayHp, state.PayMaxHp);
         int afterMaxHp = ChanceWith(state, state.GoldStacks, state.PayHp, !state.PayMaxHp);
 
-        _goldButton.Text = $"投钱 {WishMath.GoldPrice(state.HalfPriceNext)} 金（{nowChance}% → {afterGold}%）";
-        _goldButton.Disabled = state.RolledThisRestSite || state.GoldStacks >= WishMath.MaxGoldStacks;
+        _goldButton.Text = (state.GoldStacks > 0 ? "✓ " : string.Empty)
+            + $"投钱 {WishMath.GoldPrice(state.HalfPriceNext)} 金（{nowChance}% → {afterGold}%）";
+        _goldButton.Disabled = state.RolledThisRestSite && !DebugNoRestSiteLimit;
 
         _hpCheck.Text = (state.PayHp ? "✓ " : string.Empty)
                         + $"付血 -{HpCostNow(_player)}（{nowChance}% → {afterHp}%）";
         _hpCheck.AddThemeColorOverride("font_color",
             state.PayHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
-        _hpCheck.Disabled = state.RolledThisRestSite;
+        _hpCheck.Disabled = state.RolledThisRestSite && !DebugNoRestSiteLimit;
 
         _maxHpCheck.Text = (state.PayMaxHp ? "✓ " : string.Empty)
                            + $"扣血上限 -{WishMath.MaxHpCost}（{nowChance}% → {afterMaxHp}%）";
         _maxHpCheck.AddThemeColorOverride("font_color",
             state.PayMaxHp ? new Color(1f, 0.55f, 0.45f) : new Color(0.9f, 0.9f, 0.9f));
-        _maxHpCheck.Disabled = state.RolledThisRestSite;
+        _maxHpCheck.Disabled = state.RolledThisRestSite && !DebugNoRestSiteLimit;
 
         if (_colorlessBtn != null)
         {
@@ -933,9 +1204,26 @@ internal sealed class WishPanel
             Log.Info($"[WishRoulette] 当前其他角色池 {_charId} 已解锁");
         }
 
-        _rollButton.Disabled = state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId);
+        UpdateRollButton(state);
+    }
+
+    /// <summary>抽奖按钮的可用状态与外观（遗物分支提前 return，必须单独抽出来调用）。</summary>
+    private void UpdateRollButton(WishState state)
+    {
+        if (_rollButton == null)
+        {
+            return;
+        }
+
+        bool usedUp = state.GotWishThisRun;
+        _rollButton.Disabled = usedUp ||
+                               (state.RolledThisRestSite && !DebugNoRestSiteLimit) ||
+                               string.IsNullOrEmpty(state.WishedCardId);
         int cost = GoldCostNow(state);
-        _rollButton.Text = cost > 0 ? $"抽一次（{cost} 金）" : "抽一次（免费）";
+        _rollButton.Text = usedUp
+            ? "本局已用完"
+            : (cost > 0 ? $"抽一次（{cost} 金）" : "抽一次（免费）");
+        _rollButton.Modulate = usedUp ? new Color(1f, 1f, 1f, 0.4f) : new Color(1f, 1f, 1f, 1f);
     }
 
     private string CardTitle(string id)
@@ -989,6 +1277,14 @@ internal sealed class WishPanel
             return "还没选牌。上面下拉框里挑一张，下面会显示它的效果。";
         }
 
+        // 同一张牌只解析一次：之前每次 RefreshInfo 都会往 card.Description 上再 AddTo 一
+        // 遍动态变量，同一张牌反复选中时绑定会不断累积（腐化这类能力牌尤其容易把界面拖死）
+        if (_descCache.TryGetValue(id, out string cached))
+        {
+            return cached;
+        }
+
+        Log.Info($"[WishRoulette] 解析描述开始 {id}");
         CardModel card = WishPool.FindCard(_player, id);
         if (card == null)
         {
@@ -1049,7 +1345,10 @@ internal sealed class WishPanel
         desc = ResolvePlaceholders(desc, card);
         desc = InlineIconsToBbcode(desc);
 
-        return string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";
+        string final = string.IsNullOrEmpty(desc) ? $"[{type}]" : $"[{type}] {desc}";
+        _descCache[id] = final;
+        Log.Info($"[WishRoulette] 解析描述完成 {id}（{final.Length} 字）");
+        return final;
     }
 
     // ---------------------------------------------------------------- 抽
@@ -1059,7 +1358,14 @@ internal sealed class WishPanel
         try
         {
             WishState state = WishStore.For(_player);
-            if (state.RolledThisRestSite || string.IsNullOrEmpty(state.WishedCardId))
+            if (state.GotWishThisRun)
+            {
+                SetResult("本局已经拿过心愿了（一局一张）");
+                RefreshInfo();
+                return;
+            }
+
+            if ((state.RolledThisRestSite && !DebugNoRestSiteLimit) || string.IsNullOrEmpty(state.WishedCardId))
             {
                 return;
             }

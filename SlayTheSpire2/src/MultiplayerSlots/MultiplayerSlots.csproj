@@ -26,6 +26,11 @@
       <HintPath>$(GameDataDir)\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- 存档里只有 SteamID64，昵称得问 Steam 拿 -->
+    <Reference Include="Steamworks.NET">
+      <HintPath>$(GameDataDir)\Steamworks.NET.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

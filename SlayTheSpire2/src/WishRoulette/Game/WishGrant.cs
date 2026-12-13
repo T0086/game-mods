@@ -19,6 +19,103 @@ namespace WishRoulette.Game;
 /// </summary>
 internal static class WishGrant
 {
+    /// <summary>
+    /// 卡牌副本必须带 owner：CardReward.OnSelect 往牌堆里放牌时会检查，
+    /// 没 owner 直接抛「has no owner」，界面上就成了点不动、也跳不过。
+    /// </summary>
+    private static CardModel MutableWithOwner(CardModel card, Player player)
+    {
+        try
+        {
+            System.Reflection.MethodInfo overload = card.GetType().GetMethod(
+                "ToMutable",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                null,
+                new[] { typeof(Player) },
+                null);
+            if (overload != null)
+            {
+                return (CardModel)overload.Invoke(card, new object[] { player });
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] ToMutable(player) 失败，改用无参版本：" + ex.Message);
+        }
+
+        CardModel copy = card.ToMutable();
+        try
+        {
+            System.Reflection.PropertyInfo owner = typeof(CardModel).GetProperty(
+                "Owner",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            if (owner != null && owner.CanWrite)
+            {
+                owner.SetValue(copy, player);
+                return copy;
+            }
+
+            System.Reflection.FieldInfo field = typeof(CardModel).GetField(
+                "<Owner>k__BackingField",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            field?.SetValue(copy, player);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] 补 owner 失败：" + ex.Message);
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    /// 走游戏自己的建牌入口 RunState.CreateCard(proto, player)：
+    /// 它会同时把卡注册进 RunState、带上 owner。
+    /// 少了 RunState 这一步会抛「COLOSSUS must be added to a RunState before adding it to your deck」，
+    /// 界面就卡在点不动。
+    /// </summary>
+    private static CardModel MakeCardForReward(CardModel proto, Player player)
+    {
+        try
+        {
+            RunState state = null;
+            try
+            {
+                System.Reflection.PropertyInfo sp = typeof(RunManager).GetProperty("State",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                state = sp?.GetValue(RunManager.Instance) as RunState;
+            }
+            catch (Exception)
+            {
+                state = null;
+            }
+
+            if (state != null)
+            {
+                System.Reflection.MethodInfo create = typeof(RunState).GetMethod(
+                    "CreateCard",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                    null,
+                    new[] { typeof(CardModel), typeof(Player) },
+                    null);
+                if (create != null)
+                {
+                    CardModel made = (CardModel)create.Invoke(state, new object[] { proto, player });
+                    if (made != null)
+                    {
+                        return made;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette] RunState.CreateCard 失败，改用 ToMutable：" + ex.Message);
+        }
+
+        return MutableWithOwner(proto, player);
+    }
+
     /// <summary>抽中：给这个玩家弹一条只有心愿牌的奖励。</summary>
     public static async System.Threading.Tasks.Task OfferWishCard(Player player, string cardId)
     {
@@ -33,7 +130,7 @@ internal static class WishGrant
 
             CardCreationOptions options = CardCreationOptions.ForRoom(player, RoomType.Monster);
             var reward = new CardReward(
-                new List<CardModel> { card.ToMutable() },
+                new List<CardModel> { MakeCardForReward(card, player) },
                 CardCreationSource.Other,
                 player,
                 options);
@@ -88,7 +185,7 @@ internal static class WishGrant
 
             Log.Info($"[WishRoulette] 安慰奖从 {pool.Count} 张里抽到 {pick.Title}（池含已解锁角色）");
             var reward = new CardReward(
-                new List<CardModel> { pick.Model.ToMutable() },
+                new List<CardModel> { MakeCardForReward(pick.Model, player) },
                 CardCreationSource.Other,
                 player,
                 CardCreationOptions.ForRoom(player, RoomType.Monster));
@@ -113,7 +210,34 @@ internal static class WishGrant
                 return;
             }
 
-            var reward = new MegaCrit.Sts2.Core.Rewards.RelicReward(relic, player);
+            // 池子里拿到的是 Canonical 原型，发奖励要用可变实例
+            RelicModel mutable = relic;
+            try
+            {
+                System.Reflection.MethodInfo toMutable = relic.GetType().GetMethod(
+                    "ToMutable", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                    null, new[] { typeof(Player) }, null);
+                if (toMutable != null)
+                {
+                    mutable = (RelicModel)toMutable.Invoke(relic, new object[] { player });
+                }
+                else
+                {
+                    System.Reflection.MethodInfo noArg = relic.GetType().GetMethod(
+                        "ToMutable", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                        null, System.Type.EmptyTypes, null);
+                    if (noArg != null)
+                    {
+                        mutable = (RelicModel)noArg.Invoke(relic, null);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[WishRoulette] 转可变遗物失败，直接用原型：" + ex.Message);
+            }
+
+            var reward = new MegaCrit.Sts2.Core.Rewards.RelicReward(mutable, player);
             Log.Info($"[WishRoulette] 发放心愿遗物 {relic.Id}");
             await RewardsCmd.OfferCustom(player, new List<Reward> { reward });
         }

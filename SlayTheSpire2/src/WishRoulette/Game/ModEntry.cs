@@ -19,8 +19,57 @@ namespace WishRoulette;
 public static class ModEntry
 {
     public const string ModId = "WishRoulette";
-    public const string Version = "1.15.0";
+    public const string Version = "1.16.0";
 
+
+    /// <summary>把「模型库里到底有哪些遗物」打进日志，用来确认 mod 遗物有没有被收进来。</summary>
+    private static void DumpRelicCatalog()
+    {
+        try
+        {
+            int total = 0;
+            int fromMods = 0;
+            var byAsm = new System.Collections.Generic.Dictionary<string, int>();
+            var modNames = new System.Collections.Generic.List<string>();
+            foreach (MegaCrit.Sts2.Core.Models.RelicModel relic in MegaCrit.Sts2.Core.Models.ModelDb.AllRelics)
+            {
+                if (relic == null)
+                {
+                    continue;
+                }
+
+                total++;
+                string asm = relic.GetType().Assembly.GetName().Name ?? "?";
+                if (!byAsm.ContainsKey(asm))
+                {
+                    byAsm[asm] = 0;
+                }
+
+                byAsm[asm]++;
+                string ns = relic.GetType().Namespace ?? string.Empty;
+                if (!ns.StartsWith("MegaCrit", StringComparison.Ordinal))
+                {
+                    fromMods++;
+                    modNames.Add(ns + "." + relic.GetType().Name);
+                }
+            }
+
+            Log.Info($"[WishRoulette][relics] 模型库遗物总数 {total}，其中非官方命名空间 {fromMods} 个");
+            foreach (var kv in byAsm)
+            {
+                Log.Info($"[WishRoulette][relics]   程序集 {kv.Key}：{kv.Value} 个");
+            }
+
+            foreach (string n in modNames)
+            {
+                Log.Info($"[WishRoulette][relics]   mod 遗物：{n}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette][relics] 统计遗物出错：" + ex.Message);
+        }
+    }
     public static void Initialize()
     {
         int ok = 0;
@@ -50,6 +99,7 @@ public static class ModEntry
                 }
             }
 
+            DumpRelicCatalog();
             Log.Info($"[WishRoulette] 已加载 v{Version}：补丁 {ok} 个成功 / {bad} 个失败" +
                      "（火堆许愿：投入/安慰奖/当场奖励；SL 快照 F8/F9）");
         }

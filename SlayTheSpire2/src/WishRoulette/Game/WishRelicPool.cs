@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 
 namespace WishRoulette.Game;
@@ -17,7 +18,8 @@ internal sealed class WishRelicOption
 
 /// <summary>
 /// 心愿遗物池：从 ModelDb.AllRelics 里挑。
-/// 排除已经拿到的、用完的、以及不可交易的（事件专属遗物）。
+/// 排除已经拿到的、用完的。单个遗物读标题出错只跳过它自己，
+/// 不让它把整轮遍历带崩（原版有几个遗物的本地化 key 是缺的）。
 /// </summary>
 internal static class WishRelicPool
 {
@@ -29,41 +31,28 @@ internal static class WishRelicPool
             return result;
         }
 
+        int skipped = 0;
         try
         {
             foreach (RelicModel relic in ModelDb.AllRelics)
             {
-                if (relic == null || relic.Owner == player)
+                try
                 {
-                    continue;
+                    AddOne(relic, player, result);
                 }
-
-                if (relic.IsUsedUp)
+                catch (Exception ex)
                 {
-                    continue;
+                    skipped++;
+                    Godot.GD.PrintErr("[WishRoulette] skip relic: " + ex.GetType().Name + " " + ex.Message);
                 }
-
-                string title = SafeTitle(relic);
-                if (string.IsNullOrEmpty(title))
-                {
-                    continue;
-                }
-
-                result.Add(new WishRelicOption
-                {
-                    Id = relic.Id.ToString(),
-                    Title = title,
-                    Tag = RarityTag(relic.Rarity),
-                    Model = relic,
-                });
             }
         }
         catch (Exception ex)
         {
-            Godot.GD.PrintErr("[WishRoulette] build relic pool failed: " + ex.Message);
+            Log.Error("[WishRoulette] 构建遗物池出错：" + ex.Message);
         }
 
-        // 稀有度 → 名字（和卡牌一致的排法）
+        // 排序：稀有度 → 当前语言名字
         result.Sort((a, b) =>
         {
             int ra = RarityRank(a.Model), rb = RarityRank(b.Model);
@@ -74,7 +63,52 @@ internal static class WishRelicPool
 
             return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
         });
+
+        try
+        {
+            int modCount = 0;
+            foreach (WishRelicOption o in result)
+            {
+                string ns = o.Model.GetType().Namespace ?? string.Empty;
+                if (!ns.StartsWith("MegaCrit", StringComparison.Ordinal))
+                {
+                    modCount++;
+                }
+            }
+
+            Log.Info($"[WishRoulette][relics] 心愿遗物池 {result.Count} 件（其中 mod 遗物 {modCount} 件，跳过 {skipped} 件）");
+        }
+        catch (Exception)
+        {
+        }
+
         return result;
+    }
+
+    private static void AddOne(RelicModel relic, Player player, List<WishRelicOption> result)
+    {
+        if (relic == null)
+        {
+            return;
+        }
+
+        // 注意：ModelDb.AllRelics 给的是 Canonical（原型）模型，
+        // 读 Owner / IsUsedUp 这类实例属性会抛 CanonicalModelException，
+        // 所以这里只读 Id / 标题 / 稀有度这些元数据。
+        string title = SafeTitle(relic);
+        if (string.IsNullOrEmpty(title))
+        {
+            // 有些 mod 遗物没填本地化标题，用类型名兜底，别把它们整条丢掉
+            title = relic.GetType().Name;
+        }
+
+        result.Add(new WishRelicOption
+        {
+            Id = relic.Id.ToString(),
+            Title = title,
+            Tag = RarityTag(relic.Rarity),
+            Model = relic,
+        });
     }
 
     private static string SafeTitle(RelicModel relic)

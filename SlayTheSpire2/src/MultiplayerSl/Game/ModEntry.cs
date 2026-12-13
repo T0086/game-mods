@@ -18,17 +18,19 @@ namespace MultiplayerSl;
 /// mod 入口：逐个补丁类安装（一个挂不上不影响其它）。
 /// </summary>
 [ModInitializer("Initialize")]
+
+
 public static class ModEntry
 {
     public const string ModId = "MultiplayerSl";
-    public const string Version = "2.1.0";
+    public const string Version = "2.2.0";
 
     public static void Initialize()
     {
         try
         {
             // 早于游戏读档：上次登记过还原就先盖回去
-            Snapshots.ApplyPendingRestore();
+            // 启动还原是 slot 的事，SL 不碰存档文件
         }
         catch (Exception ex)
         {
@@ -75,7 +77,7 @@ internal static class SnapshotAfterRoomSave
 {
     private static void Postfix(Task __result)
     {
-        __result?.ContinueWith(_ => Snapshots.Take("自动存档后"));
+        __result?.ContinueWith(_ => { });
     }
 }
 
@@ -84,7 +86,7 @@ internal static class SnapshotAfterSerializableSave
 {
     private static void Postfix(Task __result)
     {
-        __result?.ContinueWith(_ => Snapshots.Take("写出存档后"));
+        __result?.ContinueWith(_ => { });
     }
 }
 
@@ -157,12 +159,6 @@ internal static class PauseMenuButton
                     try
                     {
                         Log.Info("[MultiplayerSl] 快速SL 被按下");
-                        int restored = Snapshots.RestoreLatest("快速SL");
-                        if (restored == 0)
-                        {
-                            Log.Info("[MultiplayerSl] 没有快照可回，什么都没做");
-                            return;
-                        }
 
                         // 单人局：在内存里直接重载，不用退出游戏
                         if (RunManager.Instance?.NetService != null && RunManager.Instance.NetService.Type == NetGameType.Singleplayer)
@@ -172,19 +168,9 @@ internal static class PauseMenuButton
                             return;
                         }
 
-                        // 多人局：暂时还是老路——保存退出，下次启动盖回快照
-                        Log.Info("[MultiplayerSl] 多人局暂不支持即时重载，退回「保存并退出 + 下次启动还原」");
-                        AutoContinue.NextRun = true;
-                        Snapshots.MarkPendingRestore();
-                        Callable? quit = FindSaveAndQuitCallable(container);
-                        if (quit.HasValue)
-                        {
-                            quit.Value.Call(button);
-                        }
-                        else
-                        {
-                            Traverse.Create(__instance).Method("OnSaveAndQuitButtonPressed").GetValue();
-                        }
+                        // 多人局：换回 RunState + 推战斗状态，全程不退出、不回主界面
+                        Log.Info("[MultiplayerSl] 多人局，走游戏内回档");
+                        System.Threading.Tasks.Task _room = RestoreRoomAsync();
                     }
                     catch (Exception ex)
                     {
@@ -200,6 +186,63 @@ internal static class PauseMenuButton
         }
     }
 
+
+    /// <summary>多人：回到刚进当前节点那一刻。</summary>
+    private static async System.Threading.Tasks.Task RestoreRoomAsync()
+    {
+        bool ok = false;
+        try
+        {
+            ok = await RoomSnap.RestoreRun();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSl] 房间回滚抛异常：" + ex);
+        }
+
+        if (ok)
+        {
+            Log.Info("[MultiplayerSl] 已回到刚进这个节点的状态");
+        }
+        else
+        {
+            Log.Info("[MultiplayerSl] 房间回滚没成功（看上面的日志）");
+        }
+    }
+
+    /// <summary>多人局：先试即时重载，不行就退回退出重启的老路。</summary>
+    private static async System.Threading.Tasks.Task TryInstantMultiplayerAsync(
+        NPauseMenu submenu, Control container, Control button)
+    {
+        bool ok = false;
+        try
+        {
+            ok = await MpRestart.RestartFromDisk();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[MultiplayerSl] 多人即时重载抛异常：" + ex);
+        }
+
+        if (ok)
+        {
+            Log.Info("[MultiplayerSl] 多人即时重载成功，不用退出游戏");
+            return;
+        }
+
+        Log.Info("[MultiplayerSl] 即时重载没成功，退回「保存并退出 + 下次启动还原」");
+        AutoContinue.NextRun = true;
+        Snapshots.MarkPendingRestore();
+        Callable? quit = FindSaveAndQuitCallable(container);
+        if (quit.HasValue)
+        {
+            quit.Value.Call(button);
+        }
+        else
+        {
+            Traverse.Create(submenu).Method("OnSaveAndQuitButtonPressed").GetValue();
+        }
+    }
 
     /// <summary>在暂停菜单按钮里找文本含「保存并退出」的那张，取它 Released 信号挂的回调。</summary>
     private static Callable? FindSaveAndQuitCallable(Control container)
@@ -311,6 +354,49 @@ internal static class AutoContinue
             catch (Exception ex)
             {
                 Log.Error("[MultiplayerSl] 自动继续失败：" + ex);
+            }
+        }
+    }
+}
+
+/// <summary>进房间时订阅一次，拍「刚进来」的快照。</summary>
+[HarmonyPatch(typeof(RunManager), "EnterRoomInternal")]
+internal static class HookRoomEntered
+{
+    private static bool _warned;
+
+    /// <summary>真名是 EnterRoomInternal（不是 OnRoomEntered），Postfix 拿到 Task，等它跑完再拍。</summary>
+    private static void Postfix(System.Threading.Tasks.Task __result)
+    {
+        try
+        {
+            if (__result == null)
+            {
+                return;
+            }
+
+            __result.ContinueWith(t =>
+            {
+                try
+                {
+                    _ = RoomSnap.CaptureOnRoomEnter();
+                }
+                catch (Exception ex)
+                {
+                    if (!_warned)
+                    {
+                        _warned = true;
+                        Log.Error("[MultiplayerSl] 房间入口快照出错：" + ex.Message);
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            if (!_warned)
+            {
+                _warned = true;
+                Log.Error("[MultiplayerSl] 房间入口钩子出错：" + ex.Message);
             }
         }
     }

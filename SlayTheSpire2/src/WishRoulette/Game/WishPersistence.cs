@@ -132,7 +132,7 @@ internal static class WishPersistence
 
                 if (parts.Length >= 8)
                 {
-                    state.GotWishThisRun = parts[7] == "1";
+                // GotWishThisRun 不跨局恢复（新局应当重新可用）
                 }
 
                 if (parts.Length >= 9 && !string.IsNullOrEmpty(parts[8]))
@@ -242,6 +242,29 @@ internal static class WishPersistence
         }
     }
 
+
+    /// <summary>诊断：把当前存档路径 / 哈希 / 修改时间打出来，用于判断联机加入者那份存不存档。</summary>
+    private static void WriteSaveDiagnostics()
+    {
+        try
+        {
+            string p = RunSavePath();
+            if (p == null)
+            {
+                Log.Info("[WishRoulette][diag] 找不到 current_run.save");
+                return;
+            }
+
+            string h = SaveHash();
+            string stamp = File.GetLastWriteTimeUtc(p).ToString("yyyy-MM-dd HH:mm:ss");
+            Log.Info($"[WishRoulette][diag] save={p} hash={h} mtimeUtc={stamp} size={new FileInfo(p).Length}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[WishRoulette][diag] 诊断出错：" + ex.Message);
+        }
+    }
+
     /// <summary>写档后调用：把当前解锁状态挂到这份存档的哈希上。</summary>
     public static void SnapshotUnlocks(WishState s)
     {
@@ -287,6 +310,7 @@ internal static class WishPersistence
     {
         try
         {
+            WriteSaveDiagnostics();
             string h = SaveHash();
             string map = UnlockMapPath();
             if (h == null || map == null)
@@ -362,7 +386,7 @@ internal static class WishPersistence
                   .Append('|')
                   .Append(s.LastRolledKey ?? string.Empty)
                   .Append('|')
-                  .Append(s.GotWishThisRun ? '1' : '0')
+                  .Append('0')
                   .Append('|')
                   .Append(string.Empty)
                   .Append('\n');

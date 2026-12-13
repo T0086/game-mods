@@ -1,0 +1,12 @@
+{
+  "id": "Sts2Tuner",
+  "name": "启动与显示诊断",
+  "author": "空游",
+  "description": "记录启动各阶段耗时与显示器/全屏状态，只写日志，不改游戏逻辑。",
+  "version": "0.7.0",
+  "min_game_version": "0.111.1",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}
