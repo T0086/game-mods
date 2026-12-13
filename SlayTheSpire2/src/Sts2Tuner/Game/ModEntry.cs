@@ -175,7 +175,7 @@ public static class ModEntry
 
     /// <summary>
     /// 刷新一次全屏：先切窗口化，再切回全屏。
-    /// 这是 KJ 手动做的动作——游戏刚起来时全屏落在哪块屏、尺寸算没算对，
+    /// 这是 T0086 手动做的动作——游戏刚起来时全屏落在哪块屏、尺寸算没算对，
     /// 重切一次就归位了。只动模式，不碰屏幕编号也不碰尺寸，避免像上次那样被推到副屏。
     /// </summary>
     private static void RefreshFullscreen(int stage)
