@@ -293,12 +293,12 @@ internal sealed class WishPanel
         try
         {
             WishState state = WishStore.For(_player);
-            // 閬楃墿姹狅細鑺?50 閲戣В閿侊紙鏈眬涓€娆★級
+            // 遗物池：花 50 金解锁（本局一次）
             if (source == WishPoolSource.Relics && !state.UnlockedRelics)
             {
                 if (_player.Gold < WishMath.RelicUnlock)
                 {
-                    SetResult($"瑙ｉ攣閬楃墿瑕?{WishMath.RelicUnlock} 閲戯紝韬笂鍙湁 {_player.Gold}");
+                    SetResult($"解锁遗物要 {WishMath.RelicUnlock} 金，身上只有 {_player.Gold}");
                     return;
                 }
 
@@ -306,8 +306,8 @@ internal sealed class WishPanel
                 state.UnlockedRelics = true;
                 WishPersistence.Save();
                 RebuildCharItems();
-                SetResult($"瑙ｉ攣閬楃墿姹狅紙{WishMath.RelicUnlock} 閲戯紝鏈眬鏈夋晥锛?);
-                Log.Info($"[WishRoulette] 瑙ｉ攣閬楃墿姹狅紙{WishMath.RelicUnlock} 閲戯級");
+                SetResult($"解锁遗物池（{WishMath.RelicUnlock} 金，本局有效）");
+                Log.Info($"[WishRoulette] 解锁遗物池（{WishMath.RelicUnlock} 金）");
                 SwitchToRelics();
                 return;
             }
