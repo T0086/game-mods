@@ -14,15 +14,19 @@
      `combine / discard / 发送按钮 / cancel`，漏掉了 `UpgradeButton`
      （物品弹窗里显示「机械化（-1）」的那一栏），手柄往下/往上都会在旧按钮间打转。
    - 改法：把 `_upgrade_button` 加回焦点链，只在「可见、未禁用、可聚焦」时加入。
-2. **手柄也能推荐商品**
+2. **修复商店空槽位卡方向键**
+   - 买到中间某一格的物品后，那一格按钮被设为不可聚焦；原来的焦点顺序会撞上这个空格，
+     手柄按方向键下不去。现在按当前可买的卡片重新串上/下焦点链，跳过空格，
+     最上面接 Reroll，最下面接物品栏第一格（没有就接 Go）。
+3. **手柄也能推荐商品**
    - 原来按 `T` 推荐；现在商品弹窗里的「推荐给队友」按钮也能被手柄焦点选中，
      按确认键打开队友选择框。T 键/鼠标照旧可用。
-3. **商品推荐 / 物品赠送 / 材料同步**（照抄自 BetterOnline）
+4. **商品推荐 / 物品赠送 / 材料同步**（照抄自 BetterOnline）
    - 商品推荐：聚焦未购买商品后按 T 或手柄确认，选择队友，由对方付钱并获得物品。
    - 物品赠送：在自己库存的物品/武器弹窗里选择「发送给 P#」，房主权威校验并同步给全队。
    - 飘落材料回收同步、队友定位箭头、二阶属性修复、联机底层热修复。
    - 全场景鼠标操作。
-4. **箱子全队共享**
+5. **箱子全队共享**
    - 任意玩家捡到普通/传奇物品箱时，主机把同一个箱子复制进其余玩家的待处理队列，
      大家各自开自己那份；走 BrotatoOnline 的主机权威队列快照同步。
    - 可在 ModOptions 的 `ENABLE_CRATE_FOR_ALL` 关掉。
@@ -34,7 +38,7 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.2.0.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.2.1.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
@@ -73,14 +77,14 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   mod_main.gd                     注册扩展 / 节点 / 翻译
   extensions/coop_item_popup.gd   焦点链修复 + 推荐按钮可聚焦 + 物品赠送按钮
   extensions/main_box_share.gd    箱子全队共享
-  extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由
+  extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由 + 空槽位焦点链
   extensions/run_data.gd          赠送/推荐的状态与房主校验
   extensions/{session_manager,menu_sync_manager,battle_replica_manager}.gd  上游热修复
   global/send_it_service.gd       赠送/推荐的网络协议
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.2.0.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.2.1.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

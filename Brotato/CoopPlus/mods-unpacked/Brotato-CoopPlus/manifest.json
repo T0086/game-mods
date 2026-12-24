@@ -1,8 +1,8 @@
 {
     "name": "CoopPlus",
     "namespace": "Brotato",
-    "version_number": "0.2.0",
-    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
+    "version_number": "0.2.1",
+    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
     "website_url": "",
     "dependencies": [
         "six666-BrotatoOnline"
@@ -16,7 +16,7 @@
                 "Co-op",
                 "Quality of Life"
             ],
-            "description_rich": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 的接口与 UI 改写）：\n1. 修复手柄在物品弹窗里选不到武器「机械化」按钮的问题（原版 BetterOnline 重排焦点时漏掉了它）。\n2. 商品推荐：聚焦未购买商品后按 T，或用手柄焦点移到「推荐给队友」按钮确认，选择队友，由对方付钱并获得物品。\n3. 物品赠送：在自己库存的物品/武器弹窗里选择「发送给 P#」，房主权威校验并同步给全队。\n4. 箱子全队共享：任意玩家捡到普通/传奇物品箱时，主机把同一个箱子复制进其余玩家的待处理队列，大家各自开自己那份。\n另保留原版的全场景鼠标操作、飘落材料同步、队友定位箭头、二阶属性修复和联机热修复。各功能可在 ModOptions 中逐项开关。需与 six666-BrotatoOnline 一起使用，且不要同时启用 Potato-BetterOnline。",
+            "description_rich": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 的接口与 UI 改写）：\n1. 修复手柄在物品弹窗里选不到武器「机械化」按钮的问题（原版 BetterOnline 重排焦点时漏掉了它）。\n1b. 修复商店物品之间有空槽位时，手柄方向键走不下/走不上去的问题（焦点链跳过空槽位）。\n2. 商品推荐：聚焦未购买商品后按 T，或用手柄焦点移到「推荐给队友」按钮确认，选择队友，由对方付钱并获得物品。\n3. 物品赠送：在自己库存的物品/武器弹窗里选择「发送给 P#」，房主权威校验并同步给全队。\n4. 箱子全队共享：任意玩家捡到普通/传奇物品箱时，主机把同一个箱子复制进其余玩家的待处理队列，大家各自开自己那份。\n另保留原版的全场景鼠标操作、飘落材料同步、队友定位箭头、二阶属性修复和联机热修复。各功能可在 ModOptions 中逐项开关。需与 six666-BrotatoOnline 一起使用，且不要同时启用 Potato-BetterOnline。",
             "optional_dependencies": [],
             "load_before": [],
             "incompatibilities": [

@@ -6,7 +6,7 @@ $root = Split-Path -Parent $BrotatoDir          # steamapps
 $workshop = Join-Path $root "workshop\content\1942280"
 $onlineDir = Join-Path $workshop "3741034628"
 $betterDir = Join-Path $workshop "3801438069"
-$zip = Join-Path $PSScriptRoot "dist\Brotato-CoopPlus-v0.2.0.zip"
+$zip = Join-Path $PSScriptRoot "dist\Brotato-CoopPlus-v0.2.1.zip"
 
 if (-not (Test-Path $zip)) { throw "找不到 $zip，请先运行 python build.py" }
 if (-not (Test-Path $onlineDir)) { throw "找不到 BrotatoOnline 工坊目录：$onlineDir（请先订阅 six666-BrotatoOnline）" }

@@ -29,6 +29,8 @@ var _manual_mouse_down_control = null
 var _manual_mouse_down_player := -1
 var _manual_hover_control_id := 0
 var _send_it_service = null
+# 空槽位跳过后的商店物品焦点链签名（按玩家），只在内容变化时重写邻居。
+var _shop_item_focus_key_by_player := {}
 # Reused between frames so the occlusion scan does not allocate per candidate.
 var _occlusion_scratch := []
 
@@ -201,6 +203,7 @@ func _apply_empty_slot_focus_guard() -> void:
         var shop_items = container.get("_shop_items") if "_shop_items" in container else null
         if typeof(shop_items) != TYPE_ARRAY:
             continue
+        var active_buttons := []
         for shop_item in shop_items:
             if not _is_live_mouse_ref(shop_item):
                 continue
@@ -214,10 +217,85 @@ func _apply_empty_slot_focus_guard() -> void:
                 if bool(button.get_meta(BO03_SHOP_EMPTY_SLOT_META, false)):
                     button.focus_mode = Control.FOCUS_ALL
                     button.remove_meta(BO03_SHOP_EMPTY_SLOT_META)
+                active_buttons.append(button)
             else:
                 if button.focus_mode != Control.FOCUS_NONE:
                     button.focus_mode = Control.FOCUS_NONE
                     button.set_meta(BO03_SHOP_EMPTY_SLOT_META, true)
+        _rewire_shop_item_focus_chain(player_index, container, shop_items, active_buttons)
+
+
+# 商店物品是竖排 4 张卡；买到中间某一格后，空格子的按钮被设为 FOCUS_NONE。
+# 手柄往下走时若顺着相邻槽位的焦点链会撞上这个不可聚焦的空格而停住。
+# 这里把当前所有可买的卡片按上下顺序重新串起来：上一张/下一张只指向另一张
+# 可买的卡，跳过空格；最上面接 Reroll，最下面接物品栏第一格（没有就接 Go）。
+func _rewire_shop_item_focus_chain(player_index: int, container, shop_items: Array, active_buttons: Array) -> void:
+    var upper = _shop_item_upper_boundary(player_index)
+    var lower = _shop_item_lower_boundary(player_index)
+    var key_parts := [str(container.get_instance_id())]
+    for button in active_buttons:
+        key_parts.append(str(button.get_instance_id()))
+    key_parts.append(str(upper.get_instance_id()) if upper != null else "-")
+    key_parts.append(str(lower.get_instance_id()) if lower != null else "-")
+    var key := "|".join(key_parts)
+    if str(_shop_item_focus_key_by_player.get(player_index, "")) == key:
+        return
+    _shop_item_focus_key_by_player[player_index] = key
+    for shop_item in shop_items:
+        if not _is_live_mouse_ref(shop_item):
+            continue
+        var button = shop_item.get("_button") if "_button" in shop_item else null
+        if not _is_live_mouse_ref(button):
+            continue
+        button.focus_neighbour_top = NodePath("")
+        button.focus_neighbour_bottom = NodePath("")
+    for index in range(active_buttons.size()):
+        var button = active_buttons[index]
+        var previous = active_buttons[index - 1] if index > 0 else upper
+        var next = active_buttons[index + 1] if index < active_buttons.size() - 1 else lower
+        if previous != null and _is_live_mouse_ref(previous):
+            button.focus_neighbour_top = button.get_path_to(previous)
+        if next != null and _is_live_mouse_ref(next):
+            button.focus_neighbour_bottom = button.get_path_to(next)
+
+
+func _shop_item_upper_boundary(player_index: int):
+    if has_method("_get_reroll_button"):
+        var reroll = _get_reroll_button(player_index)
+        if _is_shop_control_focusable(reroll):
+            return reroll
+    return null
+
+
+func _shop_item_lower_boundary(player_index: int):
+    if has_method("_get_gear_container"):
+        var gear = _get_gear_container(player_index)
+        if _is_live_mouse_ref(gear):
+            for property_name in ["weapons_container", "items_container"]:
+                var inventory = gear.get(property_name) if property_name in gear else null
+                if not _is_live_mouse_ref(inventory):
+                    continue
+                var elements = inventory.get("_elements") if "_elements" in inventory else null
+                if not _is_live_mouse_ref(elements):
+                    continue
+                for child in elements.get_children():
+                    if _is_inventory_focus_target(child):
+                        return child
+    if has_method("_get_go_button"):
+        var go_button = _get_go_button(player_index)
+        if _is_shop_control_focusable(go_button):
+            return go_button
+    return null
+
+
+func _is_inventory_focus_target(control) -> bool:
+    if not _is_live_mouse_ref(control) or not (control is Control):
+        return false
+    if not control.is_inside_tree() or not control.is_visible_in_tree():
+        return false
+    if control is BaseButton and control.disabled:
+        return false
+    return control.focus_mode != Control.FOCUS_NONE
 
 
 # The guard must run even when no local player index could be resolved. When the
