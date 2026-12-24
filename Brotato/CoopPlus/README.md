@@ -1,0 +1,97 @@
+# Coop Plus — Brotato 联机增强
+
+> **代码与文档：空游**
+> **想法与需求：T0086**
+
+基于 **Potato-BetterOnline 0.4.8** 的源码改写的 Brotato 联机增强 mod，给相互认识的朋友一起玩。
+依赖：**six666-BrotatoOnline**（Steam 工坊 id `3741034628`），必须保持启用。
+**不要**同时启用 Potato-BetterOnline（工坊 id `3801438069`），两套扩展会互相覆盖。
+
+## 做什么
+
+1. **修复手柄选不到「机械化」按钮**
+   - 原因：BetterOnline 的 `coop_item_popup.gd` 重新串焦点链时只串了
+     `combine / discard / 发送按钮 / cancel`，漏掉了 `UpgradeButton`
+     （物品弹窗里显示「机械化（-1）」的那一栏），手柄往下/往上都会在旧按钮间打转。
+   - 改法：把 `_upgrade_button` 加回焦点链，只在「可见、未禁用、可聚焦」时加入。
+2. **手柄也能推荐商品**
+   - 原来按 `T` 推荐；现在商品弹窗里的「推荐给队友」按钮也能被手柄焦点选中，
+     按确认键打开队友选择框。T 键/鼠标照旧可用。
+3. **商品推荐 / 物品赠送 / 材料同步**（照抄自 BetterOnline）
+   - 商品推荐：聚焦未购买商品后按 T 或手柄确认，选择队友，由对方付钱并获得物品。
+   - 物品赠送：在自己库存的物品/武器弹窗里选择「发送给 P#」，房主权威校验并同步给全队。
+   - 飘落材料回收同步、队友定位箭头、二阶属性修复、联机底层热修复。
+   - 全场景鼠标操作。
+4. **箱子全队共享**
+   - 任意玩家捡到普通/传奇物品箱时，主机把同一个箱子复制进其余玩家的待处理队列，
+     大家各自开自己那份；走 BrotatoOnline 的主机权威队列快照同步。
+   - 可在 ModOptions 的 `ENABLE_CRATE_FOR_ALL` 关掉。
+
+ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
+`ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
+`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
+
+## 安装
+
+ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.2.0.zip`
+放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
+
+```
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\coopplus.zip
+```
+
+然后停用 BetterOnline：把
+
+```
+<SteamLibrary>\steamapps\workshop\content\1942280\3801438069\Potato-BetterOnline.zip
+```
+
+改名成 `Potato-BetterOnline.zip.disabled`（或直接取消订阅该工坊 mod）。
+**不能让它以 `.zip` 存在**。
+
+也可以运行 `install.ps1`：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibrary\steamapps\common\Brotato"
+```
+
+所有人要用同一版 zip（网络协议 `MOD_ID` 是 `Brotato-CoopPlus`）。
+
+## 操作
+
+- 推荐商品：手柄把焦点移到商品弹窗的「推荐给队友（T / 确认）」按钮按确认；或键盘按 T。
+  选择队友后，对方会收到确认框，他点接受才会扣他自己的材料并把物品给他。
+- 赠送库存物品：聚焦自己物品栏里的道具/武器，弹窗里选「发送给 P#」。
+- 机械化：聚焦自己的武器，弹窗焦点链包含「机械化（-1）」按钮。
+
+## 目录 / 构建
+
+```
+mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结构）
+  manifest.json                   name=CoopPlus, namespace=Brotato
+  mod_main.gd                     注册扩展 / 节点 / 翻译
+  extensions/coop_item_popup.gd   焦点链修复 + 推荐按钮可聚焦 + 物品赠送按钮
+  extensions/main_box_share.gd    箱子全队共享
+  extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由
+  extensions/run_data.gd          赠送/推荐的状态与房主校验
+  extensions/{session_manager,menu_sync_manager,battle_replica_manager}.gd  上游热修复
+  global/send_it_service.gd       赠送/推荐的网络协议
+  global/bo_settings.gd           设置持久化
+  ui/                             弹窗、toast、鼠标层
+  translations/                   原文翻译文本
+build.py                          打包成 dist/Brotato-CoopPlus-v0.2.0.zip
+install.ps1                       安装到本机/朋友的工坊目录
+```
+
+```powershell
+python build.py
+```
+
+会读取 `manifest.json` 的版本号，生成 `dist/Brotato-CoopPlus-v<版本>.zip`
+（zip 内根为 `mods-unpacked/Brotato-CoopPlus/`）。
+
+## 验证记录
+
+- 本机启动加载：`modloader.log` 出现 `Brotato-CoopPlus loaded`、`CoopPlus ready`，无脚本报错。
+- 手柄焦点链、双人联机里的推荐/赠送/箱子共享流程需要在联机对局里实机确认。

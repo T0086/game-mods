@@ -1,0 +1,786 @@
+extends "res://ui/menus/shop/coop_shop.gd"
+
+# Enables mouse navigation for the locally owned online-shop panel only. Mouse
+# hover updates that player's FocusEmulator, so BrotatoOnline's existing focus
+# synchronization and purchase intercepts remain the single action pipeline.
+
+const BO03_SHOP_MOUSE_WIRE_META := "better_online_mouse_wired"
+const BO03_SHOP_FOCUS_GRANTED_META := "better_online_focus_mode_granted"
+# Marks a buy button whose FOCUS_NONE was forced by us because the slot is empty,
+# so that re-activation can restore it without clobbering vanilla's own state.
+const BO03_SHOP_EMPTY_SLOT_META := "better_online_empty_slot_focus_guard"
+# Published on the tree root by CoopPlusModal while one of our dialogs is up.
+# The routing below polls input directly instead of consuming GUI events, so it
+# cannot notice a CanvasLayer dialog on its own -- without this gate a click on a
+# dialog button also activates the shop card behind it.
+const BO03_MODAL_META := "bo_better_online_modal_open"
+const BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
+
+var _mouse_shop_api = null
+var _mouse_shop_player_indices := []
+var _mouse_shop_refresh_timer := 0.0
+var _last_local_mouse_control_by_player := {}
+var _last_local_mouse_target_by_player := {}
+var _mouse_shop_menu_sync = null
+var _wired_local_mouse_controls := {}
+var _native_mouse_down_ids := {}
+var _manual_mouse_was_down := false
+var _manual_mouse_down_control = null
+var _manual_mouse_down_player := -1
+var _manual_hover_control_id := 0
+var _send_it_service = null
+# Reused between frames so the occlusion scan does not allocate per candidate.
+var _occlusion_scratch := []
+
+func _ready() -> void:
+    call_deferred("_send_it_wire")
+    set_process(true)
+    call_deferred("_refresh_online_mouse_controls", true)
+
+func _process(delta: float) -> void:
+    # Only the mouse routing is gated here. The gift/offer wiring also lives in
+    # this file (`_send_it_wire` and friends) and must stay active regardless, so
+    # this early return deliberately only stops the mouse polling below.
+    if not BO_SETTINGS.gate(self, "ENABLE_MOUSE_CONTROL"):
+        _manual_hover_control_id = 0
+        _manual_mouse_down_control = null
+        _manual_mouse_down_player = -1
+        _manual_mouse_was_down = Input.is_mouse_button_pressed(BUTTON_LEFT)
+        _native_mouse_down_ids.clear()
+        return
+    # A CoopPlus dialog (offer confirm / target picker) is up. Stand down
+    # completely: keep polling would re-focus shop controls and fire shop actions
+    # underneath the dialog, because this router reads input directly rather than
+    # through GUI events. Wired state is left intact so nothing needs re-wiring
+    # when the dialog closes.
+    if _bo_modal_is_open():
+        _manual_hover_control_id = 0
+        _manual_mouse_down_control = null
+        _manual_mouse_down_player = -1
+        _manual_mouse_was_down = Input.is_mouse_button_pressed(BUTTON_LEFT)
+        _native_mouse_down_ids.clear()
+        return
+    _mouse_shop_refresh_timer += delta
+    if _mouse_shop_refresh_timer >= 0.25:
+        _mouse_shop_refresh_timer = 0.0
+        _refresh_online_mouse_controls(false)
+    _poll_shop_mouse_fallback()
+
+func _bo_modal_is_open() -> bool:
+    var tree = get_tree()
+    if tree == null or tree.root == null:
+        return false
+    return tree.root.has_meta(BO03_MODAL_META) and bool(tree.root.get_meta(BO03_MODAL_META))
+
+func _get_mouse_shop_api():
+    if _is_live_mouse_ref(_mouse_shop_api):
+        return _mouse_shop_api
+    var tree = get_tree()
+    if tree == null:
+        return null
+    for node in tree.get_nodes_in_group("brotato_online_api"):
+        _mouse_shop_api = node
+        return node
+    return null
+
+func _refresh_online_mouse_controls(force: bool = false) -> void:
+    var api = _get_mouse_shop_api()
+    if api == null or not api.has_method("is_online") or not bool(api.is_online()):
+        return
+    var local_indices = api.get_local_player_indices() if api.has_method("get_local_player_indices") else []
+    if typeof(local_indices) != TYPE_ARRAY:
+        return
+    var normalized := []
+    for index_value in local_indices:
+        var player_index = int(index_value)
+        if player_index >= 0 and not normalized.has(player_index):
+            normalized.append(player_index)
+    normalized.sort()
+    if not force and normalized == _mouse_shop_player_indices:
+        for player_index in normalized:
+            _wire_local_player_mouse_controls(int(player_index))
+        return
+    _mouse_shop_player_indices = normalized
+    for player_index in normalized:
+        _wire_local_player_mouse_controls(int(player_index))
+
+func _wire_local_player_mouse_controls(player_index: int) -> void:
+    var controls := []
+    if has_method("_get_shop_items_container"):
+        var shop_items_container = _get_shop_items_container(player_index)
+        _collect_shop_item_controls(shop_items_container, controls)
+        _collect_mouse_buttons(shop_items_container, controls)
+    if has_method("_get_gear_container"):
+        var gear = _get_gear_container(player_index)
+        if _is_live_mouse_ref(gear):
+            for property_name in ["weapons_container", "items_container"]:
+                var inventory_container = gear.get(property_name)
+                if _is_live_mouse_ref(inventory_container):
+                    if "mouse_focus_enabled" in inventory_container and not bool(inventory_container.mouse_focus_enabled):
+                        inventory_container.mouse_focus_enabled = true
+                    var elements = inventory_container.get("_elements") if "_elements" in inventory_container else null
+                    _collect_inventory_element_controls(elements, controls)
+                    _collect_mouse_buttons(elements, controls)
+    if has_method("_get_reroll_button"):
+        _append_mouse_button(_get_reroll_button(player_index), controls)
+    if has_method("_get_go_button"):
+        _append_mouse_button(_get_go_button(player_index), controls)
+
+    var player_container = _get_coop_player_container(player_index) if has_method("_get_coop_player_container") else null
+    if _is_live_mouse_ref(player_container):
+        for optional_path in ["%ArrowLeft", "%ArrowRight", "%EndlessButton"]:
+            _append_mouse_button(player_container.get_node_or_null(optional_path), controls)
+
+    for control in controls:
+        _wire_mouse_button(control, player_index)
+    _wire_local_item_popup(player_index)
+    _sync_shop_focus_modes()
+    _repair_local_mouse_focus(player_index)
+
+func _get_owning_shop_item(control):
+    var current = control
+    while _is_live_mouse_ref(current):
+        if "active" in current and current.has_method("deactivate") and current.has_method("set_shop_item"):
+            return current
+        current = current.get_parent()
+    return null
+
+func _is_shop_item_active(shop_item) -> bool:
+    if not _is_live_mouse_ref(shop_item):
+        return true
+    return bool(shop_item.get("active"))
+
+func _is_shop_control_focusable(control) -> bool:
+    if not _is_usable_mouse_target(control):
+        return false
+    var shop_item = _get_owning_shop_item(control)
+    if shop_item != null and not _is_shop_item_active(shop_item):
+        return false
+    return true
+
+func _sync_shop_focus_modes() -> void:
+    var stale := []
+    for raw_id in _wired_local_mouse_controls.keys():
+        var entry = _wired_local_mouse_controls[raw_id]
+        var ref = entry.get("control", null) if typeof(entry) == TYPE_DICTIONARY else null
+        var control = ref.get_ref() if ref != null and ref.has_method("get_ref") else null
+        if not _is_live_mouse_ref(control):
+            stale.append(raw_id)
+            continue
+        var shop_item = _get_owning_shop_item(control)
+        if shop_item != null and not _is_shop_item_active(shop_item):
+            if control.has_meta(BO03_SHOP_FOCUS_GRANTED_META):
+                control.focus_mode = Control.FOCUS_NONE
+                control.remove_meta(BO03_SHOP_FOCUS_GRANTED_META)
+            continue
+        if control.focus_mode == Control.FOCUS_NONE:
+            control.focus_mode = Control.FOCUS_ALL
+            control.set_meta(BO03_SHOP_FOCUS_GRANTED_META, true)
+    for raw_id in stale:
+        _wired_local_mouse_controls.erase(raw_id)
+        _native_mouse_down_ids.erase(raw_id)
+    _apply_empty_slot_focus_guard()
+
+
+# Vanilla `ShopItem.deactivate()` only calls `Button.disable()`; it never touches
+# `focus_mode`, and Godot's `disable()` does not reset `FOCUS_ALL`. The slot keeps
+# its buy button in the focus chain, so the keyboard/gamepad cursor can land on a
+# blank card and stall. The container's own `get_focus_control()` filter cannot
+# help: it only covers focus that vanilla assigns, while step-by-step movement goes
+# through `focus_neighbour` nodes resolved by the FocusEmulator.
+#
+# The mouse-wiring table cannot be used to find these slots -- it is built while
+# the shop is entering the tree, so a slot emptied by a later purchase is not in it.
+# Scan the container instead, every frame. The cost is four `active` reads per
+# player per frame, and a write only happens on an actual transition.
+func _apply_empty_slot_focus_guard() -> void:
+    for player_index in _shop_focus_guard_player_indices():
+        var container = _get_shop_items_container(player_index) if has_method("_get_shop_items_container") else null
+        if not _is_live_mouse_ref(container):
+            continue
+        var shop_items = container.get("_shop_items") if "_shop_items" in container else null
+        if typeof(shop_items) != TYPE_ARRAY:
+            continue
+        for shop_item in shop_items:
+            if not _is_live_mouse_ref(shop_item):
+                continue
+            var button = shop_item.get("_button") if "_button" in shop_item else null
+            if not _is_live_mouse_ref(button):
+                continue
+            var active := _is_shop_item_active(shop_item)
+            if active:
+                # Never fight the lock/selection flow, which legitimately drops
+                # focus to FOCUS_NONE while the player inspects an inventory item.
+                if bool(button.get_meta(BO03_SHOP_EMPTY_SLOT_META, false)):
+                    button.focus_mode = Control.FOCUS_ALL
+                    button.remove_meta(BO03_SHOP_EMPTY_SLOT_META)
+            else:
+                if button.focus_mode != Control.FOCUS_NONE:
+                    button.focus_mode = Control.FOCUS_NONE
+                    button.set_meta(BO03_SHOP_EMPTY_SLOT_META, true)
+
+
+# The guard must run even when no local player index could be resolved. When the
+# online API is not ready yet `_mouse_shop_player_indices` is empty, but local
+# keyboard players still collide with empty slots. In that case cover every
+# player the run actually has.
+func _shop_focus_guard_player_indices() -> Array:
+    if not _mouse_shop_player_indices.empty():
+        return _mouse_shop_player_indices
+    var indices := []
+    # Explicit type on purpose: `RunData` has no inferred script type, so the
+    # ternary's value type cannot be resolved and `:=` fails with
+    # "The assigned value doesn't have a set type; the variable type can't be
+    # inferred" -- which is a Parse Error and kills this whole extension.
+    var count: int = RunData.get_player_count() if RunData != null else 0
+    for player_index in count:
+        indices.append(player_index)
+    return indices
+
+
+func _find_shop_focus_fallback_control(player_index: int):
+    if has_method("_get_shop_items_container"):
+        var container = _get_shop_items_container(player_index)
+        if _is_live_mouse_ref(container):
+            var shop_items = container.get("_shop_items") if "_shop_items" in container else null
+            if typeof(shop_items) == TYPE_ARRAY:
+                for shop_item in shop_items:
+                    if not _is_shop_item_active(shop_item):
+                        continue
+                    var button = shop_item.get("_button") if "_button" in shop_item else null
+                    if _is_shop_control_focusable(button):
+                        return button
+    if has_method("_get_reroll_button"):
+        var reroll_button = _get_reroll_button(player_index)
+        if _is_shop_control_focusable(reroll_button):
+            return reroll_button
+    if has_method("_get_go_button"):
+        var go_button = _get_go_button(player_index)
+        if _is_shop_control_focusable(go_button):
+            return go_button
+    return null
+
+func _repair_local_mouse_focus(player_index: int) -> void:
+    var api = _get_mouse_shop_api()
+    if api == null or not api.has_method("owns_player") or not bool(api.owns_player(player_index)):
+        return
+    var focus_emulator = Utils.get_focus_emulator(player_index)
+    if not _is_live_mouse_ref(focus_emulator):
+        return
+    if focus_emulator.has_meta("bo_player_list_modal_input_suspended") and bool(focus_emulator.get_meta("bo_player_list_modal_input_suspended")):
+        return
+
+    var menu_sync = _get_mouse_shop_menu_sync()
+    var current = focus_emulator.get("focused_control") if "focused_control" in focus_emulator else null
+    if _is_live_mouse_ref(current) and current is Control and current.is_visible_in_tree():
+        var current_shop_item = _get_owning_shop_item(current)
+        if current_shop_item != null and not _is_shop_item_active(current_shop_item):
+            _last_local_mouse_control_by_player.erase(player_index)
+            _last_local_mouse_target_by_player.erase(player_index)
+            var replacement = _find_shop_focus_fallback_control(player_index)
+            if replacement != null:
+                _focus_local_shop_control(replacement, player_index)
+            return
+        var current_target = _get_online_shop_target(menu_sync, current, player_index)
+        if current_target != "":
+            _last_local_mouse_control_by_player[player_index] = current
+            _last_local_mouse_target_by_player[player_index] = current_target
+            return
+        if _is_control_in_local_item_popup(current, player_index):
+            return
+
+    var target = _last_local_mouse_control_by_player.get(player_index, null)
+    if not _is_shop_control_focusable(target):
+        target = _resolve_last_online_shop_target(menu_sync, player_index)
+    if not _is_shop_control_focusable(target):
+        target = _find_shop_focus_fallback_control(player_index)
+    if not _is_shop_control_focusable(target):
+        return
+    Utils.focus_player_control(target, player_index, focus_emulator)
+
+func _wire_local_item_popup(player_index: int) -> void:
+    if not has_method("_get_item_popup"):
+        return
+    var item_popup = _get_item_popup(player_index)
+    if not _is_live_mouse_ref(item_popup):
+        return
+    if not item_popup.is_connected("visibility_changed", self, "_on_local_item_popup_visibility_changed"):
+        item_popup.connect("visibility_changed", self, "_on_local_item_popup_visibility_changed", [player_index])
+    _wire_item_popup_buttons(player_index, item_popup)
+
+
+func _wire_item_popup_buttons(player_index: int, item_popup) -> void:
+    # The shop's detail popup hosts the combine/recycle/cancel action buttons and
+    # CoopPlus's per-recipient send buttons. Fold them into the same mouse
+    # wiring as the rest of the shop so hover focuses and clicks reach them.
+    if item_popup == null:
+        return
+    var popup_buttons := []
+    _collect_mouse_buttons(item_popup, popup_buttons)
+    for control in popup_buttons:
+        _wire_mouse_button(control, player_index)
+
+func _on_local_item_popup_visibility_changed(player_index: int) -> void:
+    call_deferred("_repair_local_mouse_focus_after_event", player_index, -1, 2)
+
+func _repair_local_mouse_focus_after_event(player_index: int, expected_control_id: int = -1, remaining_frames: int = 1) -> void:
+    if expected_control_id >= 0:
+        var last_control = _last_local_mouse_control_by_player.get(player_index, null)
+        if _is_live_mouse_ref(last_control) and int(last_control.get_instance_id()) != expected_control_id:
+            return
+    _repair_local_mouse_focus(player_index)
+    if remaining_frames > 0:
+        call_deferred("_repair_local_mouse_focus_after_event", player_index, expected_control_id, remaining_frames - 1)
+
+func _get_online_shop_target(menu_sync, control, player_index: int) -> String:
+    if not _is_live_mouse_ref(menu_sync) or not menu_sync.has_method("_get_shop_focus_target_info") or not _is_live_mouse_ref(control):
+        return ""
+    var info = menu_sync._get_shop_focus_target_info(self, player_index, control)
+    if typeof(info) == TYPE_DICTIONARY:
+        return str(info.get("target", ""))
+    return ""
+
+func _resolve_last_online_shop_target(menu_sync, player_index: int):
+    var target_key = str(_last_local_mouse_target_by_player.get(player_index, ""))
+    if target_key == "" or not _is_live_mouse_ref(menu_sync) or not menu_sync.has_method("_get_control_for_shop_target"):
+        return null
+    return menu_sync._get_control_for_shop_target(self, player_index, target_key)
+
+func _is_control_in_local_item_popup(control, player_index: int) -> bool:
+    if not _is_live_mouse_ref(control) or not has_method("_get_item_popup"):
+        return false
+    var popup = _get_item_popup(player_index)
+    if not _is_live_mouse_ref(popup):
+        return false
+    var current = control
+    while _is_live_mouse_ref(current):
+        if current == popup:
+            return true
+        current = current.get_parent()
+    return false
+
+func _is_usable_mouse_target(control) -> bool:
+    if not _is_live_mouse_ref(control) or not (control is Control) or not control.is_inside_tree() or not control.is_visible_in_tree():
+        return false
+    if control is BaseButton and control.disabled:
+        return false
+    return true
+
+func _collect_inventory_element_controls(elements_node, out: Array) -> void:
+    if not _is_live_mouse_ref(elements_node):
+        return
+    for element in elements_node.get_children():
+        if _is_live_mouse_ref(element) and element is Control and not out.has(element):
+            out.append(element)
+
+func _collect_shop_item_controls(container, out: Array) -> void:
+    if not _is_live_mouse_ref(container):
+        return
+    var shop_items = container.get("_shop_items") if "_shop_items" in container else null
+    if typeof(shop_items) != TYPE_ARRAY:
+        return
+    for shop_item in shop_items:
+        if not _is_live_mouse_ref(shop_item):
+            continue
+        var buy_button = shop_item.get("_button") if "_button" in shop_item else null
+        _append_mouse_button(buy_button, out)
+        for property_name in ["_steal_button", "_lock_button", "_ban_button"]:
+            var action_button = shop_item.get(property_name) if property_name in shop_item else null
+            _append_mouse_button(action_button, out)
+
+func _collect_mouse_buttons(node, out: Array) -> void:
+    if not _is_live_mouse_ref(node):
+        return
+    if node is BaseButton:
+        _append_mouse_button(node, out)
+    for child in node.get_children():
+        _collect_mouse_buttons(child, out)
+
+func _append_mouse_button(control, out: Array) -> void:
+    if _is_live_mouse_ref(control) and control is BaseButton and not out.has(control):
+        out.append(control)
+
+func _wire_mouse_button(control: Control, player_index: int) -> void:
+    if not _is_live_mouse_ref(control):
+        return
+    if control is BaseButton:
+        control.mouse_filter = Control.MOUSE_FILTER_STOP
+    var wire_key = str(get_instance_id()) + ":" + str(player_index)
+    if control.has_meta(BO03_SHOP_MOUSE_WIRE_META) and str(control.get_meta(BO03_SHOP_MOUSE_WIRE_META)) == wire_key:
+        return
+    if not control.is_connected("mouse_entered", self, "_on_local_shop_mouse_entered"):
+        control.connect("mouse_entered", self, "_on_local_shop_mouse_entered", [control, player_index])
+    if not control.is_connected("gui_input", self, "_on_local_shop_gui_input"):
+        control.connect("gui_input", self, "_on_local_shop_gui_input", [control, player_index])
+    if not control.is_connected("mouse_exited", self, "_on_local_shop_mouse_exited"):
+        control.connect("mouse_exited", self, "_on_local_shop_mouse_exited", [control, player_index])
+    if control is BaseButton and not control.is_connected("button_down", self, "_on_native_shop_button_down"):
+        control.connect("button_down", self, "_on_native_shop_button_down", [control])
+    _wired_local_mouse_controls[int(control.get_instance_id())] = {
+        "control": weakref(control),
+        "player_index": player_index
+    }
+    control.set_meta(BO03_SHOP_MOUSE_WIRE_META, wire_key)
+
+func _on_native_shop_button_down(control: Control) -> void:
+    if _is_live_mouse_ref(control):
+        _native_mouse_down_ids[int(control.get_instance_id())] = true
+
+func _on_local_shop_gui_input(event: InputEvent, control: Control, player_index: int) -> void:
+    if not (event is InputEventMouseButton) or event.button_index != BUTTON_LEFT or not event.pressed:
+        return
+    _native_mouse_down_ids[int(control.get_instance_id())] = true
+    _focus_local_shop_control(control, player_index)
+    call_deferred("_repair_local_mouse_focus_after_event", player_index, int(control.get_instance_id()), 2)
+
+func _poll_shop_mouse_fallback() -> void:
+    _sync_shop_focus_modes()
+    var hovered = _find_wired_shop_control_at_mouse()
+    if hovered != null:
+        var hovered_control = hovered.get("control", null)
+        var hovered_player = int(hovered.get("player_index", -1))
+        if _is_shop_control_focusable(hovered_control):
+            var hovered_id = int(hovered_control.get_instance_id())
+            if hovered_id != _manual_hover_control_id:
+                _manual_hover_control_id = hovered_id
+                _focus_local_shop_control(hovered_control, hovered_player)
+    else:
+        _manual_hover_control_id = 0
+
+    var mouse_down = Input.is_mouse_button_pressed(BUTTON_LEFT)
+    if mouse_down and not _manual_mouse_was_down:
+        _manual_mouse_down_control = hovered.get("control", null) if hovered != null else null
+        _manual_mouse_down_player = int(hovered.get("player_index", -1)) if hovered != null else -1
+    elif not mouse_down and _manual_mouse_was_down:
+        var pressed_control = _manual_mouse_down_control
+        var pressed_player = _manual_mouse_down_player
+        _manual_mouse_down_control = null
+        _manual_mouse_down_player = -1
+        if _is_shop_control_focusable(pressed_control):
+            var pressed_id = int(pressed_control.get_instance_id())
+            var release_hit = _find_wired_shop_control_at_mouse()
+            var released_on_same = release_hit != null and release_hit.get("control", null) == pressed_control
+            if released_on_same and not bool(_native_mouse_down_ids.get(pressed_id, false)):
+                _focus_local_shop_control(pressed_control, pressed_player)
+                _activate_shop_mouse_control(pressed_control)
+            _native_mouse_down_ids.erase(pressed_id)
+    _manual_mouse_was_down = mouse_down
+
+func _find_wired_shop_control_at_mouse():
+    var mouse_pos = get_viewport().get_mouse_position()
+    var best = null
+    var best_area = INF
+    var stale := []
+    for raw_id in _wired_local_mouse_controls.keys():
+        var entry = _wired_local_mouse_controls[raw_id]
+        var ref = entry.get("control", null) if typeof(entry) == TYPE_DICTIONARY else null
+        var control = ref.get_ref() if ref != null and ref.has_method("get_ref") else null
+        if not _is_live_mouse_ref(control):
+            stale.append(raw_id)
+            continue
+        if not _is_shop_control_focusable(control) or not control.get_global_rect().has_point(mouse_pos):
+            continue
+        # Smallest-area-wins alone is wrong when surfaces overlap: the shop grid
+        # stays wired while a detail popup covers it, and a grid card is small
+        # enough to beat the popup it sits behind. Reject anything drawn under a
+        # control that the cursor is actually over.
+        if _is_point_covered_by_higher_control(control, mouse_pos, entry):
+            continue
+        var rect = control.get_global_rect()
+        var area = max(1.0, rect.size.x * rect.size.y)
+        if best == null or area < best_area:
+            best = {"control": control, "player_index": int(entry.get("player_index", -1))}
+            best_area = area
+    for raw_id in stale:
+        _wired_local_mouse_controls.erase(raw_id)
+        _native_mouse_down_ids.erase(raw_id)
+    return best
+
+
+# True when the point falls inside another surface that is drawn above `control`.
+# This is what stops hover from leaking through a detail popup into the shop grid
+# behind it.
+#
+# Only wired controls are candidates (the popup's own buttons are wired, so the
+# popup is represented), but any *non-wired* ancestor of a wired control counts
+# too: the popup's panel and labels are not wired, yet covering them must still
+# block the grid. Comparing draw order decides the winner.
+func _is_point_covered_by_higher_control(control: Control, point: Vector2, own_entry) -> bool:
+    for raw_id in _wired_local_mouse_controls.keys():
+        var entry = _wired_local_mouse_controls[raw_id]
+        var ref = entry.get("control", null) if typeof(entry) == TYPE_DICTIONARY else null
+        var other = ref.get_ref() if ref != null and ref.has_method("get_ref") else null
+        if other == null or other == control:
+            continue
+        if not _is_live_mouse_ref(other) or not _is_shop_control_focusable(other):
+            continue
+        if not other.get_global_rect().has_point(point):
+            continue
+        # Decide on the topmost node that actually contains the cursor: a wired
+        # button may be small, but its enclosing surface is what the user sees.
+        var surface = _topmost_covering_ancestor(other, point)
+        if surface == null:
+            continue
+        if not _control_paints_above(surface, control):
+            continue
+        if not _point_inside_clipping(surface, point):
+            continue
+        return true
+    return false
+
+
+# The outermost ancestor of `control` (including itself) whose rect still holds
+# the point. That node is the visible surface the cursor is over, so it — not the
+# small wired child — is the right thing to compare draw order against.
+func _topmost_covering_ancestor(control: Control, point: Vector2):
+    var result = control
+    var current = control.get_parent()
+    while _is_live_mouse_ref(current):
+        if current is Control:
+            if not current.is_visible_in_tree():
+                break
+            if not current.get_global_rect().has_point(point):
+                break
+            if current.rect_clip_content and not current.get_global_rect().has_point(point):
+                break
+            result = current
+        current = current.get_parent()
+    return result
+
+
+# Whether `higher` paints over `lower`. Godot has no direct "is above" query, so
+# this walks up both nodes and compares their positions in the draw order.
+func _control_paints_above(higher: Control, lower: Control) -> bool:
+    if higher == lower:
+        return false
+    # A different CanvasLayer decides by layer number first.
+    var higher_layer = _control_canvas_layer(higher)
+    var lower_layer = _control_canvas_layer(lower)
+    if higher_layer != lower_layer:
+        if higher_layer == null or lower_layer == null:
+            # One side has no CanvasLayer (the default layer 0) — it draws below
+            # any explicit layer.
+            return higher_layer != null
+        return higher_layer.layer > lower_layer.layer
+    # Same layer: compare index chains from the nearest common ancestor, so a
+    # sibling drawn later wins.
+    var higher_chain = _control_index_chain(higher)
+    var lower_chain = _control_index_chain(lower)
+    var depth = 0
+    while depth < higher_chain.size() and depth < lower_chain.size():
+        var a = higher_chain[depth]
+        var b = lower_chain[depth]
+        if a.get_parent() != b.get_parent():
+            break
+        if a != b:
+            return a.get_index() > b.get_index()
+        depth += 1
+    return false
+
+
+func _control_canvas_layer(control: Node):
+    var current = control
+    while _is_live_mouse_ref(current):
+        if current is CanvasLayer:
+            return current
+        current = current.get_parent()
+    return null
+
+
+func _control_index_chain(control: Node) -> Array:
+    var chain := []
+    var current = control
+    while _is_live_mouse_ref(current):
+        chain.push_front(current)
+        current = current.get_parent()
+    return chain
+
+
+# Mirrors the progression router's clipping rule: an ancestor that clips content
+# hides anything outside its own rect from the cursor.
+func _point_inside_clipping(control: Control, point: Vector2) -> bool:
+    var current = control.get_parent()
+    while _is_live_mouse_ref(current):
+        if current is Control and current.rect_clip_content and not current.get_global_rect().has_point(point):
+            return false
+        current = current.get_parent()
+    return true
+
+
+func _activate_shop_mouse_control(control: Control) -> void:
+    if not _is_shop_control_focusable(control) or not (control is BaseButton):
+        return
+    if control.toggle_mode:
+        control.pressed = not control.pressed
+    control.emit_signal("pressed")
+
+func _on_local_shop_mouse_exited(control: Control, player_index: int) -> void:
+    if not _is_live_mouse_ref(control):
+        return
+    call_deferred("_repair_local_mouse_focus_after_event", player_index, int(control.get_instance_id()), 1)
+
+func _on_local_shop_mouse_entered(control: Control, player_index: int) -> void:
+    _focus_local_shop_control(control, player_index)
+
+func _focus_local_shop_control(control: Control, player_index: int) -> void:
+    if not _is_shop_control_focusable(control):
+        return
+    var api = _get_mouse_shop_api()
+    if api == null or not api.has_method("owns_player") or not bool(api.owns_player(player_index)):
+        return
+    var focus_emulator = Utils.get_focus_emulator(player_index)
+    if not _is_live_mouse_ref(focus_emulator):
+        return
+    if focus_emulator.has_meta("bo_player_list_modal_input_suspended") and bool(focus_emulator.get_meta("bo_player_list_modal_input_suspended")):
+        return
+    if "player_index" in focus_emulator and int(focus_emulator.player_index) != player_index:
+        focus_emulator.player_index = player_index
+    if focus_emulator is CanvasItem:
+        focus_emulator.show()
+    focus_emulator.set_process(true)
+    focus_emulator.set_process_input(true)
+    _last_local_mouse_control_by_player[player_index] = control
+    var menu_sync = _get_mouse_shop_menu_sync()
+    var target_key = _get_online_shop_target(menu_sync, control, player_index)
+    if target_key != "":
+        _last_local_mouse_target_by_player[player_index] = target_key
+    Utils.focus_player_control(control, player_index, focus_emulator)
+    if _is_live_mouse_ref(menu_sync) and menu_sync.has_method("_queue_shop_focus_from_control"):
+        menu_sync._queue_shop_focus_from_control(self, player_index, control)
+
+func _get_mouse_shop_menu_sync():
+    if _is_live_mouse_ref(_mouse_shop_menu_sync):
+        return _mouse_shop_menu_sync
+    var api = _get_mouse_shop_api()
+    if not _is_live_mouse_ref(api):
+        return null
+    var parent = api.get_parent()
+    if _is_live_mouse_ref(parent):
+        _mouse_shop_menu_sync = parent.get_node_or_null("BrotatoOnlineMenuSyncManager")
+    return _mouse_shop_menu_sync
+
+func _is_live_mouse_ref(value) -> bool:
+    return value != null and typeof(value) == TYPE_OBJECT and is_instance_valid(value) and not value.is_queued_for_deletion()
+
+
+func _send_it_wire() -> void:
+        _send_it_service = get_node_or_null("/root/CoopPlusService")
+        for player_index in range(RunData.get_player_count()):
+                var popup = _get_item_popup(player_index)
+                if popup.has_signal("send_it_requested") and not popup.is_connected("send_it_requested", self, "_send_it_on_requested"):
+                        popup.connect("send_it_requested", self, "_send_it_on_requested")
+                if popup.has_signal("send_it_offer_picker_requested") and not popup.is_connected("send_it_offer_picker_requested", self, "_send_it_on_offer_picker_requested"):
+                        popup.connect("send_it_offer_picker_requested", self, "_send_it_on_offer_picker_requested")
+        if _send_it_service != null and _send_it_service.has_signal("transfer_committed") and not _send_it_service.is_connected("transfer_committed", self, "_send_it_on_committed"):
+                _send_it_service.connect("transfer_committed", self, "_send_it_on_committed")
+        if _send_it_service != null and _send_it_service.has_signal("transfer_rejected") and not _send_it_service.is_connected("transfer_rejected", self, "_send_it_on_rejected"):
+                _send_it_service.connect("transfer_rejected", self, "_send_it_on_rejected")
+        if _send_it_service != null and _send_it_service.has_signal("shop_offer_resolved") and not _send_it_service.is_connected("shop_offer_resolved", self, "_send_it_on_offer_resolved"):
+                _send_it_service.connect("shop_offer_resolved", self, "_send_it_on_offer_resolved")
+
+
+# A completed T-hold asks for the target picker rather than naming a recipient.
+# The picker calls back into request_shop_offer() once the player chooses.
+func _send_it_on_offer_picker_requested(shop_item, sender: int) -> void:
+        if get_tree().paused or not $Content.visible or is_queued_for_deletion():
+                return
+        _send_it_wire()
+        var picker = get_node_or_null("/root/CoopPlusOfferPicker")
+        if picker != null and picker.has_method("open_picker"):
+                picker.open_picker(shop_item, sender)
+
+
+# An offer resolves on every peer. Refresh both shop rows because the offer moves
+# out of the sender's row and into the recipient's inventory.
+func _send_it_on_offer_resolved(sender: int, recipient: int, success: bool, _reason: String) -> void:
+        if not is_inside_tree() or is_queued_for_deletion():
+                return
+        if success:
+                _send_it_refresh_players([sender, recipient])
+        else:
+                # Nothing changed, but the popup buttons may need re-enabling.
+                for player_index in [sender, recipient]:
+                        if player_index >= 0 and player_index < RunData.get_player_count():
+                                _get_item_popup(player_index)._update_button_visibilities()
+
+
+func _send_it_refresh_players(player_indices: Array) -> void:
+        for player_index in player_indices:
+                if player_index < 0 or player_index >= RunData.get_player_count():
+                        continue
+                _popup_manager.reset_focus(player_index)
+                _get_coop_player_container(player_index).on_hide_focused_inventory_popup()
+                _clear_go_button_pressed(player_index)
+                var gear = _get_gear_container(player_index)
+                gear.set_items_data(RunData.get_player_items(player_index))
+                gear.set_weapons_data(RunData.get_player_weapons(player_index))
+                _get_shop_items_container(player_index).reload_shop_items()
+                if _reroll_price[player_index] > 0:
+                        var price = ItemService.get_reroll_price(RunData.current_wave, _paid_reroll_count[player_index], player_index)
+                        _reroll_price[player_index] = price[0]
+                        _reroll_discount[player_index] = price[1]
+                _initial_free_rerolls[player_index] = RunData.get_player_effect(Keys.free_rerolls_hash, player_index)
+                set_reroll_button_price(player_index)
+        _update_stats()
+        update_go_next_button_text()
+        for player_index in range(RunData.get_player_count()):
+                _get_item_popup(player_index)._update_button_visibilities()
+        call_deferred("_apply_empty_slot_focus_guard")
+
+
+func _send_it_on_requested(item: ItemParentData, sender: int, recipient: int) -> void:
+        if BO_SETTINGS.gate(self, "VERBOSE_LOG"):
+                print("[CoopPlus-SendIt] shop: requested sender=%d recipient=%d paused=%s content_visible=%s service=%s" % [sender, recipient, str(get_tree().paused), str($Content.visible), str(_send_it_service != null)])
+        if get_tree().paused or not $Content.visible or is_queued_for_deletion():
+                return
+        _send_it_wire()
+        var accepted = _send_it_service != null and _send_it_service.request_transfer(item, sender, recipient)
+        if BO_SETTINGS.gate(self, "VERBOSE_LOG"):
+                print("[CoopPlus-SendIt] shop: request_transfer -> %s" % str(accepted))
+        if not accepted:
+                _get_item_popup(sender)._update_button_visibilities()
+
+
+func _send_it_on_committed(sender: int, recipient: int, _locator: Dictionary) -> void:
+        if not is_inside_tree() or is_queued_for_deletion():
+                return
+        for player_index in [sender, recipient]:
+                _popup_manager.reset_focus(player_index)
+                _get_coop_player_container(player_index).on_hide_focused_inventory_popup()
+                _clear_go_button_pressed(player_index)
+                var gear = _get_gear_container(player_index)
+                gear.set_items_data(RunData.get_player_items(player_index))
+                gear.set_weapons_data(RunData.get_player_weapons(player_index))
+                _get_shop_items_container(player_index).reload_shop_items()
+                if _reroll_price[player_index] > 0:
+                        var price = ItemService.get_reroll_price(RunData.current_wave, _paid_reroll_count[player_index], player_index)
+                        _reroll_price[player_index] = price[0]
+                        _reroll_discount[player_index] = price[1]
+                _initial_free_rerolls[player_index] = RunData.get_player_effect(Keys.free_rerolls_hash, player_index)
+                set_reroll_button_price(player_index)
+                _item_steals[player_index] = min(_item_steals[player_index], RunData.get_player_effect(Keys.item_steals_hash, player_index))
+                _get_shop_items_container(player_index).item_steals = _item_steals[player_index]
+                _get_item_popup(player_index).item_steals = _item_steals[player_index]
+        _update_stats()
+        update_go_next_button_text()
+        for player_index in range(RunData.get_player_count()):
+                _get_item_popup(player_index)._update_button_visibilities()
+        call_deferred("_apply_empty_slot_focus_guard")
+        var api = _send_it_service.get_api() if _send_it_service != null else null
+        if api != null and api.has_method("owns_player"):
+                if api.owns_player(sender):
+                        call_deferred("_send_it_restore_focus", sender, recipient)
+                elif api.owns_player(recipient):
+                        call_deferred("_send_it_restore_focus", recipient, sender)
+
+
+func _send_it_on_rejected(sender: int, _recipient: int, _reason: String) -> void:
+        if sender >= 0 and sender < RunData.get_player_count():
+                _get_item_popup(sender)._update_button_visibilities()
+
+
+func _send_it_restore_focus(local_player: int, other_player: int) -> void:
+        Utils.focus_player_control(_get_go_button(local_player), local_player)
+        var other_api = _send_it_service.get_api() if _send_it_service != null else null
+        if other_api != null and other_api.has_method("owns_player") and other_api.owns_player(other_player):
+                Utils.focus_player_control(_get_go_button(other_player), other_player)
