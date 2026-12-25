@@ -27,18 +27,25 @@
    - 飘落材料回收同步、队友定位箭头、二阶属性修复、联机底层热修复。
    - 全场景鼠标操作。
 5. **箱子全队共享**
-   - 任意玩家捡到普通/传奇物品箱时，主机把同一个箱子复制进其余玩家的待处理队列，
+   - 任意玩家捡到普通/传奇物品箱时，主机按各玩家队列里同款箱子的数量补齐，
+     谁少了就把同一个箱子补进谁的待处理队列（拾取者本人也算），
      大家各自开自己那份；走 BrotatoOnline 的主机权威队列快照同步。
    - 可在 ModOptions 的 `ENABLE_CRATE_FOR_ALL` 关掉。
+6. **视角远近调节（仅本机）**
+   - 战斗中鼠标滚轮上下，或手柄右摇杆上下，调节镜头远近（`0.75x`–`1.75x`）。
+   - 默认 `1.0x` 是原版视角；滚轮/摇杆向上 = 更近，向下 = 更远。
+   - 保留原版自动跟随/自动缩放，用户倍率叠在自动缩放之上；同一次游戏内切波不重置。
+   - 开启「手动瞄准」时右摇杆用于瞄准，不参与缩放；鼠标滚轮仍可用。
+   - 可在 ModOptions 的 `ENABLE_CAMERA_ZOOM` 关掉。
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
 `ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
-`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
+`ENABLE_CAMERA_ZOOM`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
 
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.2.1.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.0.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
@@ -68,6 +75,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibr
   选择队友后，对方会收到确认框，他点接受才会扣他自己的材料并把物品给他。
 - 赠送库存物品：聚焦自己物品栏里的道具/武器，弹窗里选「发送给 P#」。
 - 机械化：聚焦自己的武器，弹窗焦点链包含「机械化（-1）」按钮。
+- 视角远近：战斗中鼠标滚轮上下，或手柄右摇杆上下；向上更近、向下更远（`0.75x`–`1.75x`）。
 
 ## 目录 / 构建
 
@@ -78,13 +86,14 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   extensions/coop_item_popup.gd   焦点链修复 + 推荐按钮可聚焦 + 物品赠送按钮
   extensions/main_box_share.gd    箱子全队共享
   extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由 + 空槽位焦点链
+  extensions/my_camera_zoom.gd    鼠标滚轮/右摇杆调节视角远近
   extensions/run_data.gd          赠送/推荐的状态与房主校验
   extensions/{session_manager,menu_sync_manager,battle_replica_manager}.gd  上游热修复
   global/send_it_service.gd       赠送/推荐的网络协议
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.2.1.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.0.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

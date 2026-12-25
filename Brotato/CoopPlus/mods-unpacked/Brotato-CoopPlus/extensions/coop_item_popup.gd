@@ -35,6 +35,7 @@ var _send_it_key_was_down = false
 # Set while this popup's picker request is in flight, so one press cannot open two
 # pickers if the card is re-synced before the key is released.
 var _send_it_offer_armed = false
+var _cp_offer_log_key := ""
 
 
 func _ready() -> void:
@@ -327,9 +328,37 @@ func _send_it_sync_offer_button() -> void:
                 # control with no explanation is worse than no control.
                 _send_it_offer_button.text = tr("SEND_IT_OFFER_HINT_UNAVAILABLE")
                 _send_it_offer_button.hint_tooltip = tr("SEND_IT_RECIPIENT_NO_GOLD")
+                _cp_log_offer_unavailable()
         else:
                 _send_it_offer_button.hint_tooltip = tr("SEND_IT_OFFER_TAP_TOOLTIP")
         _send_it_rewire_navigation()
+
+
+# 诊断：按钮不可用时把真正挡住它的原因打进日志（只在该弹窗/玩家首次出现时打一次）。
+func _cp_log_offer_unavailable() -> void:
+        var item_id = 0
+        if shop_item != null:
+                item_id = int(shop_item.get_instance_id())
+        var key = str(item_id) + ":" + str(player_index)
+        if key == _cp_offer_log_key:
+                return
+        _cp_offer_log_key = key
+        var parts = []
+        if shop_item == null or shop_item.item_data == null:
+                parts.append("shop_item=null")
+        else:
+                var locator = RunData.send_it_make_shop_offer_locator(shop_item.item_data, player_index)
+                parts.append("locator_empty=%s" % str(locator.empty()))
+                if not locator.empty():
+                        for recipient in range(RunData.get_player_count()):
+                                if recipient == player_index:
+                                        continue
+                                var reason = RunData.send_it_shop_offer_reason(locator, player_index, recipient)
+                                var price = RunData.send_it_shop_offer_price(shop_item, recipient)
+                                var currency = RunData.get_player_currency(recipient)
+                                parts.append("P%d reason=%s price=%d cur=%d" % [recipient, str(reason), price, currency])
+        print("[CoopPlus][Offer] unavailable player=%d wave_running=%s busy=%s %s" % [
+                player_index, str(RunData.wave_in_progress), str(RunData.get("_send_it_busy")), " ".join(parts)])
 
 
 # The button's static label. There is no countdown any more: a single press opens
