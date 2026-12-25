@@ -1,13 +1,13 @@
 extends "res://main.gd"
 
-# CoopPlus: wave-end sharing for DLC evolution/mutation pickups.
+# CoopPlus: wave-end sharing for DLC mutation jars and meca parts.
 #
-# Like crate sharing, the host treats every remaining special pickup on the
+# Like crate sharing, the host treats every remaining mutation jar
+# (`mutation_consumable_fruit`) and meca chip (`meca_parts_consumable`) on the
 # ground as one reward per living player (crate logic: everyone gets one copy).
-# `meca_consumable_fruit` / `mutant_consumable_fruit` are handed out by each
-# player's evolution tendency: meca players get a meca fruit, mutant players get
-# a mutant fruit, same-tendency players each get their own copy. Mutation jars
-# and meca parts are copied to every living player as-is.
+# The evolution fruits (`meca_consumable_fruit` / `mutant_consumable_fruit`,
+# which add/subtract stat_evolution) are deliberately NOT auto-picked: they stay
+# on the ground and keep the original walk-over pickup behaviour.
 #
 # Rewards are applied on the host and sent through BrotatoOnline's dlc_pickups
 # "items" message; rows are marked as host-cleaning so a client applies the
@@ -17,14 +17,8 @@ extends "res://main.gd"
 const CP_BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
 
 const SPECIAL_CONSUMABLE_IDS := {
-	"meca_consumable_fruit": true,
-	"mutant_consumable_fruit": true,
 	"mutation_consumable_fruit": true,
 	"meca_parts_consumable": true,
-}
-const EVOLUTION_FRUIT_IDS := {
-	"meca_consumable_fruit": true,
-	"mutant_consumable_fruit": true,
 }
 
 
@@ -41,9 +35,7 @@ func _cp_is_special_pickup(data) -> bool:
 		return true
 	if "my_id_hash" in data:
 		var h = int(data.my_id_hash)
-		if h == int(Keys.consumable_meca_fruit_hash) \
-				or h == int(Keys.consumable_mutant_fruit_hash) \
-				or h == int(Keys.consumable_mutation_fruit_hash) \
+		if h == int(Keys.consumable_mutation_fruit_hash) \
 				or h == int(Keys.consumable_meca_parts_hash):
 			return true
 	return false
@@ -79,37 +71,17 @@ func _cp_auto_collect_specials() -> void:
 		elif online:
 			# Online specials always carry an id; without it we cannot sync.
 			continue
-		var base_kind = str(data.my_id)
+		var kind = str(data.my_id)
 		var handed = []
 		for idx in targets:
-			var kind = _cp_reward_kind_for_player(int(idx), base_kind)
 			var full_hp = _cp_player_full_hp(int(idx))
 			if has_method("_bo_apply_remote_reward"):
 				call("_bo_apply_remote_reward", kind, int(idx), full_hp)
 			if online and id != "":
 				_cp_queue_pickup_record(id, kind, int(idx), full_hp)
-			handed.append("%d:%s" % [int(idx), kind])
+			handed.append(str(int(idx)))
 		_cp_remove_special_node(consumable, id)
-		print("[CoopPlus][AutoPick] id=%s base=%s -> [%s]" % [id, base_kind, ", ".join(handed)])
-
-
-func _cp_reward_kind_for_player(player_index: int, base_kind: String) -> String:
-	if not EVOLUTION_FRUIT_IDS.has(base_kind):
-		return base_kind
-	if RunData.has_method("is_meca_only") and bool(RunData.is_meca_only(player_index)):
-		return "meca_consumable_fruit"
-	if RunData.has_method("is_mutant_only") and bool(RunData.is_mutant_only(player_index)):
-		return "mutant_consumable_fruit"
-	var evolution = 0.0
-	if RunData.has_method("get_player_effect"):
-		evolution = float(RunData.get_player_effect(Keys.stat_evolution_hash, player_index))
-	var dual = false
-	if RunData.has_method("is_dual_evolution"):
-		dual = bool(RunData.is_dual_evolution(player_index))
-	var threshold = float(ItemService.EVOLUTION_CAMP_LOCK_THRESHOLD)
-	if not dual and abs(evolution) > threshold:
-		return "meca_consumable_fruit" if evolution > 0.0 else "mutant_consumable_fruit"
-	return base_kind
+		print("[CoopPlus][AutoPick] id=%s kind=%s -> players=[%s]" % [id, kind, ", ".join(handed)])
 
 
 func _cp_queue_pickup_record(id: String, kind: String, player_index: int, full_hp: bool) -> void:
