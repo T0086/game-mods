@@ -1,14 +1,18 @@
-﻿extends "res://main.gd"
+extends "res://main.gd"
 
-# CoopPlus: wave-end auto pickup for DLC evolution/mutation pickups.
+# CoopPlus: wave-end sharing for DLC evolution/mutation pickups.
 #
-# `meca_consumable_fruit` / `mutant_consumable_fruit` (evolution fruits) are not
-# attracted by vanilla at wave end (`should_be_picked_up_at_end_of_wave()` is
-# false); in online co-op leftover specials can also be discarded by the client
-# cleanup before the vanilla attraction runs. Just before the end-wave cleanup,
-# the local player picks up every remaining special pickup through the normal
-# `Consumable.pickup()` path, so the reward is applied and synced exactly as a
-# walk-over pickup would be.
+# Like crate sharing, the host treats every remaining special pickup on the
+# ground as one reward per living player (crate logic: everyone gets one copy).
+# `meca_consumable_fruit` / `mutant_consumable_fruit` are handed out by each
+# player's evolution tendency: meca players get a meca fruit, mutant players get
+# a mutant fruit, same-tendency players each get their own copy. Mutation jars
+# and meca parts are copied to every living player as-is.
+#
+# Rewards are applied on the host and sent through BrotatoOnline's dlc_pickups
+# "items" message; rows are marked as host-cleaning so a client applies the
+# reward even when it is for the client's own local player (the client did not
+# walk over the pickup itself). Clients never run this distribution path.
 
 const CP_BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
 
@@ -17,6 +21,10 @@ const SPECIAL_CONSUMABLE_IDS := {
 	"mutant_consumable_fruit": true,
 	"mutation_consumable_fruit": true,
 	"meca_parts_consumable": true,
+}
+const EVOLUTION_FRUIT_IDS := {
+	"meca_consumable_fruit": true,
+	"mutant_consumable_fruit": true,
 }
 
 
@@ -42,13 +50,17 @@ func _cp_is_special_pickup(data) -> bool:
 
 
 func _cp_auto_collect_specials() -> void:
+	if _cp_is_online_client():
+		# The host distributes and syncs every player's copy.
+		return
 	var consumables = get("_consumables")
 	if typeof(consumables) != TYPE_ARRAY or consumables.empty():
 		return
-	var local_players = _cp_local_living_players()
-	if local_players.empty():
+	var targets = _cp_alive_players()
+	if targets.empty():
 		return
-	var picked = []
+	var online = _cp_is_online_session()
+	var seen_ids := {}
 	for consumable in consumables.duplicate():
 		if not is_instance_valid(consumable):
 			continue
@@ -57,50 +69,125 @@ func _cp_auto_collect_specials() -> void:
 		var data = consumable.get("consumable_data")
 		if not _cp_is_special_pickup(data):
 			continue
-		# Use the first living local player, like vanilla's local pickup owner.
-		var player_index = int(local_players[0])
-		consumable.call("pickup", player_index)
-		picked.append(str(data.my_id) + "@" + str(player_index))
-	if not picked.empty():
-		print("[CoopPlus][AutoPick] picked=%s" % str(picked))
+		var id = ""
+		if consumable.has_meta("bo_pickup"):
+			id = str(consumable.get_meta("bo_pickup"))
+		if id != "":
+			if seen_ids.has(id):
+				continue
+			seen_ids[id] = true
+		elif online:
+			# Online specials always carry an id; without it we cannot sync.
+			continue
+		var base_kind = str(data.my_id)
+		var handed = []
+		for idx in targets:
+			var kind = _cp_reward_kind_for_player(int(idx), base_kind)
+			var full_hp = _cp_player_full_hp(int(idx))
+			if has_method("_bo_apply_remote_reward"):
+				call("_bo_apply_remote_reward", kind, int(idx), full_hp)
+			if online and id != "":
+				_cp_queue_pickup_record(id, kind, int(idx), full_hp)
+			handed.append("%d:%s" % [int(idx), kind])
+		_cp_remove_special_node(consumable, id)
+		print("[CoopPlus][AutoPick] id=%s base=%s -> [%s]" % [id, base_kind, ", ".join(handed)])
 
 
-func _cp_local_living_players() -> Array:
+func _cp_reward_kind_for_player(player_index: int, base_kind: String) -> String:
+	if not EVOLUTION_FRUIT_IDS.has(base_kind):
+		return base_kind
+	if RunData.has_method("is_meca_only") and bool(RunData.is_meca_only(player_index)):
+		return "meca_consumable_fruit"
+	if RunData.has_method("is_mutant_only") and bool(RunData.is_mutant_only(player_index)):
+		return "mutant_consumable_fruit"
+	var evolution = 0.0
+	if RunData.has_method("get_player_effect"):
+		evolution = float(RunData.get_player_effect(Keys.stat_evolution_hash, player_index))
+	var dual = false
+	if RunData.has_method("is_dual_evolution"):
+		dual = bool(RunData.is_dual_evolution(player_index))
+	var threshold = float(ItemService.EVOLUTION_CAMP_LOCK_THRESHOLD)
+	if not dual and abs(evolution) > threshold:
+		return "meca_consumable_fruit" if evolution > 0.0 else "mutant_consumable_fruit"
+	return base_kind
+
+
+func _cp_queue_pickup_record(id: String, kind: String, player_index: int, full_hp: bool) -> void:
+	var received = get("_bo_received")
+	if typeof(received) == TYPE_DICTIONARY:
+		var key = str(player_index) + ":" + id
+		if received.has(key):
+			return
+		received[key] = true
+	var removed = get("_bo_removed")
+	if typeof(removed) == TYPE_DICTIONARY:
+		removed[id] = true
+	var outbox = get("_bo_outbox")
+	if typeof(outbox) != TYPE_ARRAY:
+		return
+	# Last column (host-cleaning flag) makes clients apply the reward even when
+	# the row belongs to their own local player, since they did not pick it up.
+	outbox.append([id, kind, player_index, full_hp, true])
+
+
+func _cp_remove_special_node(consumable, id: String) -> void:
+	if not is_instance_valid(consumable):
+		return
+	if consumable.has_meta("bo_pickup"):
+		consumable.remove_meta("bo_pickup")
+	if id != "":
+		var ground = get("_bo_ground")
+		if typeof(ground) == TYPE_DICTIONARY:
+			ground.erase(id)
+		var removed = get("_bo_removed")
+		if typeof(removed) == TYPE_DICTIONARY:
+			removed[id] = true
+	if has_method("despawn_consumable"):
+		call("despawn_consumable", consumable)
+	else:
+		consumable.queue_free()
+
+
+func _cp_alive_players() -> Array:
 	var out = []
 	var players = get("_players")
-	for idx in _cp_local_player_indices():
-		if _cp_player_is_alive(players, idx):
+	for idx in range(RunData.get_player_count()):
+		if not _cp_player_dead(players, idx):
 			out.append(idx)
 	return out
 
 
-func _cp_local_player_indices() -> Array:
-	var out = []
-	var online = false
-	if has_method("_brotato_online_is_online_session_active"):
-		online = bool(_brotato_online_is_online_session_active())
-	if online:
-		if has_method("_brotato_online_get_slot_manager"):
-			var slots = _brotato_online_get_slot_manager()
-			if slots != null and slots.has_method("get_local_player_indices"):
-				var raw = slots.get_local_player_indices()
-				if typeof(raw) == TYPE_ARRAY:
-					for idx in raw:
-						out.append(int(idx))
-		if out.empty() and has_method("_brotato_online_get_local_client_player_index"):
-			out.append(int(_brotato_online_get_local_client_player_index()))
-	if out.empty():
-		for idx in range(RunData.get_player_count()):
-			out.append(idx)
-	return out
-
-
-func _cp_player_is_alive(players, idx: int) -> bool:
+func _cp_player_dead(players, idx: int) -> bool:
 	if idx < 0:
-		return false
+		return true
 	if typeof(players) == TYPE_ARRAY and idx < players.size():
 		var player = players[idx]
 		if is_instance_valid(player) and player.get("dead") != null and bool(player.get("dead")):
-			return false
-	return true
+			return true
+	return false
 
+
+func _cp_player_full_hp(idx: int) -> bool:
+	var players = get("_players")
+	if typeof(players) != TYPE_ARRAY or idx < 0 or idx >= players.size():
+		return false
+	var player = players[idx]
+	if not is_instance_valid(player):
+		return false
+	var cur = player.get("current_stats")
+	var mx = player.get("max_stats")
+	if cur == null or mx == null:
+		return false
+	return float(cur.get("health", 0.0)) >= float(mx.get("health", 1.0))
+
+
+func _cp_is_online_session() -> bool:
+	if has_method("_brotato_online_is_online_session_active"):
+		return bool(_brotato_online_is_online_session_active())
+	return false
+
+
+func _cp_is_online_client() -> bool:
+	if has_method("_brotato_online_is_online_client"):
+		return bool(_brotato_online_is_online_client())
+	return false

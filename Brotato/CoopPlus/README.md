@@ -41,11 +41,18 @@
    - 开启 `ENABLE_FIXED_CAMERA_ZOOM` 后，关闭原版随玩家间距自动拉远/拉近：
      基础缩放固定为 `1.0x`，联机时队友分开也不会把镜头拉远。
    - 仍可用鼠标滚轮/右摇杆在 `0.75x`–`1.75x` 内调倍率；默认关闭（保持原版自动缩放）。
-8. **回合结束自动吸纳进化/变异果实**
-   - 波末清理前，本机存活玩家自动捡起地上剩下的进化果实（机械/变异果实）、
-     机械芯片、变异罐子，走正常 `Consumable.pickup()` 流程（加属性并同步给全队）。
+8. **回合结束自动吸纳进化/变异果实（按箱子逻辑全队各一份）**
+   - 波末清理前，主机把地上剩下的每种特殊拾取物按「箱子逻辑」发给每个存活玩家各一份：
+     机械/变异进化果实、机械芯片、变异罐子。客户端不重复执行，统一接收主机的
+     `dlc_pickups` 记录。
+   - **进化果实的种类按各玩家的变异倾向分配**：机械倾向（`is_meca_only`，或非双修且
+     `stat_evolution` 为正且超过锁定阈值）拿机械果实；变异倾向（`is_mutant_only`，
+     或非双修且 `stat_evolution` 为负且超过锁定阈值）拿变异果实；未定/双修玩家拿
+     地上原本掉落的种类。
+   - 同一倾向的多个玩家：每人各得一份对应种类的果实（和箱子共享一致）。
+   - 机械芯片、变异罐子按原样各发一份；死亡玩家不参与分配。
    - 原版 `should_be_picked_up_at_end_of_wave()` 对机械/变异进化果实返回 false，
-     联机客户端的波末清理还会先丢弃地面拾取物，所以此前这些会被浪费。
+     联机客户端波末清理还会先丢弃地面拾取物，所以此前这些会被浪费。
    - 默认开启，可在 ModOptions 的 `ENABLE_SPECIAL_AUTO_COLLECT` 关掉。
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
@@ -56,7 +63,7 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.2.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.3.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
@@ -88,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibr
 - 机械化：聚焦自己的武器，弹窗焦点链包含「机械化（-1）」按钮。
 - 视角远近：战斗中鼠标滚轮上下，或手柄右摇杆上下；向上更近、向下更远（`0.75x`–`1.75x`）。
 - 固定视角大小：ModOptions 打开 `ENABLE_FIXED_CAMERA_ZOOM`（中文标签「固定视角大小（仅本机）」），镜头不再随玩家距离变化。
-- 回合结束自动吸纳：默认开启；波末自动捡起剩余的进化/变异果实、机械芯片、变异罐子，开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳进化/变异果实（需全房一致）」）。
+- 回合结束自动吸纳：默认开启；波末按箱子逻辑给每个存活玩家各分一份剩余的进化/变异果实、机械芯片、变异罐子，进化果实按各自变异倾向分配种类；开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳进化/变异果实（需全房一致）」）。
 
 ## 目录 / 构建
 
@@ -107,7 +114,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.2.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.3.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 
