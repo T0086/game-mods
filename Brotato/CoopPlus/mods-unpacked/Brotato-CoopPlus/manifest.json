@@ -1,8 +1,8 @@
 {
     "name": "CoopPlus",
     "namespace": "Brotato",
-    "version_number": "0.3.0",
-    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近（仅本机）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
+    "version_number": "0.3.1",
+    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近、固定视角大小开关（仅本机）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
     "website_url": "",
     "dependencies": [
         "six666-BrotatoOnline"
@@ -67,6 +67,11 @@
                         "type": "boolean",
                         "default": true,
                         "tooltip": "视角远近调节：鼠标滚轮或在战斗中用右摇杆上下调节镜头远近（0.75x–1.75x）；开启手动瞄准时右摇杆不参与，滚轮仍可用。仅本机生效。"
+                    },
+                    "ENABLE_FIXED_CAMERA_ZOOM": {
+                        "type": "boolean",
+                        "default": false,
+                        "tooltip": "固定视角大小：关闭原版随玩家间距自动拉远/拉近，基础缩放固定为 1.0x；仍可用鼠标滚轮/右摇杆调倍率。仅本机生效。"
                     },
                     "ENABLE_LINKED_STATS_FIX": {
                         "type": "boolean",

@@ -58,6 +58,15 @@ func _adjust_zoom(alive_targets: Array, delta: float) -> void:
 	zoom = zoom * factor
 
 
+func _get_zoom_for_bounds(bounds: Rect2) -> float:
+	# Fixed camera size: always give the auto-zoom the same target (base 1.0),
+	# so players spreading apart no longer pulls the camera out. The user zoom
+	# factor (wheel/right stick) still multiplies this in _adjust_zoom().
+	if BO_SETTINGS.gate(self, "ENABLE_FIXED_CAMERA_ZOOM"):
+		return 1.0
+	return ._get_zoom_for_bounds(bounds)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _cp_zoom_active():
 		return

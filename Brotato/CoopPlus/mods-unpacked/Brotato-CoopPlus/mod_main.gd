@@ -43,6 +43,7 @@ const SETTINGS_LABELS = {
         "ENABLE_PLAYER_MARKERS": ["Player markers (this PC)", "队友定位箭头（仅本机）"],
         "ENABLE_MOUSE_CONTROL": ["Mouse control (this PC)", "全场景鼠标操作（仅本机）"],
         "ENABLE_CAMERA_ZOOM": ["Camera zoom (this PC)", "视角远近调节（仅本机）"],
+        "ENABLE_FIXED_CAMERA_ZOOM": ["Fixed camera size (this PC)", "固定视角大小（仅本机）"],
         "ENABLE_LINKED_STATS_FIX": ["Stat link fix (all players)", "二阶属性修复（需全房一致）"],
         "ENABLE_UPSTREAM_HOTFIXES": ["Upstream hotfixes (all players)", "上游联机热修复（需全房一致）"],
         "VERBOSE_LOG": ["Verbose log", "详细日志输出"],
