@@ -42,18 +42,20 @@
      基础缩放固定为 `1.0x`，联机时队友分开也不会把镜头拉远。
    - 仍可用鼠标滚轮/右摇杆在 `0.75x`–`1.75x` 内调倍率；默认关闭（保持原版自动缩放）。
 8. **回合结束自动吸纳变异罐子与机械芯片**
-   - 波末清理前，主机处理地上剩下的 **变异罐子**（`mutation_consumable_fruit`）和
-     **机械芯片**（`meca_parts_consumable`）；客户端不重复执行，统一接收主机的
-     `dlc_pickups` 记录。
-   - **全队方向相同**（都是机械倾向、都是变异倾向，或都未定/双修）：按箱子逻辑，
-     每个存活玩家各得一份每种剩余罐子/芯片。
-   - **队伍里方向不同**（有人机械、有人变异）：各拿自己方向对应的——
-     机械芯片只给机械倾向玩家，变异罐子只给变异倾向玩家；未定/双修的玩家两边都能拿。
-   - 玩家方向判定：`is_meca_only` / `is_mutant_only` 优先；否则非双修且
-     `stat_evolution` > 2 算机械、< -2 算变异（即达到 ±3 锁定），其余算未定/双修。
+   - 在 `clean_up_room()` 开头、原版清理房间之前处理地上剩下的 **变异罐子**
+     （`mutation_consumable_fruit`）和 **机械芯片**（`meca_parts_consumable`）。
+     注意：不能在 `_on_EndWaveTimer_timeout` 才做——那时 `clean_up_room` 已经跑完，
+     地上的拾取物早被吸引/清掉了（v0.3.5 因此没有生效）。
+   - 客户端不重复执行，统一接收主机的 `dlc_pickups` 记录。
+   - 分配按原版拾取资格（对照 l4l-MoreThanEnoughPickup 的 `pickup_rules.gd`）：
+     - `RunData.can_pick_up_consumable(data, player)` 必须通过；
+     - 机械芯片：`is_meca_only`，或非 `is_mutant_only` 且 `stat_evolution > 0`；
+     - 变异罐子：`is_mutant_only`，或非 `is_meca_only` 且 `stat_evolution < 0`；
+     - 双修且 `stat_evolution != 0` 的玩家两种都能拿；未定（进化值 0）两种都不能拿。
+   - 每个**符合资格的存活玩家**各得一份（同方向时都加一个；方向不同时只给对应方向
+     的人；一个符合资格的都没有就留在地上不动）。
    - **不处理**机械/变异进化果实（`meca_consumable_fruit` / `mutant_consumable_fruit`，
      即加减 `stat_evolution` 的那种）：不自动吸，保持原版走上去捡。
-   - 死亡玩家不参与分配。
    - 默认开启，可在 ModOptions 的 `ENABLE_SPECIAL_AUTO_COLLECT` 关掉。
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
@@ -64,7 +66,7 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.5.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.6.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
@@ -96,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibr
 - 机械化：聚焦自己的武器，弹窗焦点链包含「机械化（-1）」按钮。
 - 视角远近：战斗中鼠标滚轮上下，或手柄右摇杆上下；向上更近、向下更远（`0.75x`–`1.75x`）。
 - 固定视角大小：ModOptions 打开 `ENABLE_FIXED_CAMERA_ZOOM`（中文标签「固定视角大小（仅本机）」），镜头不再随玩家距离变化。
-- 回合结束自动吸纳：默认开启；波末只处理剩余的变异罐子和机械芯片，同方向时按箱子逻辑每人一份，方向不同时各拿自己方向对应的一份（未定/双修两边都能拿）；进化果实不自动吸。开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳变异罐子与机械芯片（需全房一致）」）。
+- 回合结束自动吸纳：默认开启；在 `clean_up_room()` 清理前只处理剩余的变异罐子和机械芯片，按原版拾取资格给每个符合资格的存活玩家各一份（同方向都加、不同方向只给对应方向，未定/双修按原版规则判定）；进化果实不自动吸。开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳变异罐子与机械芯片（需全房一致）」）。
 
 ## 目录 / 构建
 
@@ -108,14 +110,14 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   extensions/main_box_share.gd    箱子全队共享
   extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由 + 空槽位焦点链
   extensions/my_camera_zoom.gd    鼠标滚轮/右摇杆调节视角远近
-  extensions/main_auto_pickup.gd  波末自动吸纳变异罐子、机械芯片
+  extensions/main_auto_pickup.gd  波末自动吸纳变异罐子、机械芯片（clean_up_room 前）
   extensions/run_data.gd          赠送/推荐的状态与房主校验
   extensions/{session_manager,menu_sync_manager,battle_replica_manager}.gd  上游热修复
   global/send_it_service.gd       赠送/推荐的网络协议
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.5.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.6.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

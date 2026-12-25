@@ -3,22 +3,24 @@ extends "res://main.gd"
 # CoopPlus: wave-end sharing for DLC mutation jars and meca parts.
 #
 # Only `mutation_consumable_fruit` (mutation jar) and
-# `meca_parts_consumable` (meca chip) are handled. The evolution fruits
+# `meca_parts_consumable` (meca chip) are handled. Evolution fruits
 # (`meca_consumable_fruit` / `mutant_consumable_fruit`, which add/subtract
 # stat_evolution) are deliberately NOT auto-picked.
 #
-# Distribution rule:
-# - All living players have the same evolution direction (or are all
-#   neutral/dual): crate logic — every living player gets one copy of each
-#   remaining jar/chip.
-# - Players have different directions (some meca, some mutant): each pickup goes
-#   only to players of its own direction — chips to meca players, jars to mutant
-#   players; neutral/dual players are eligible for both.
+# This runs at the start of `clean_up_room()`, BEFORE the parent cleans the room:
+# `_on_EndWaveTimer_timeout` is too late -- vanilla's clean_up_room already ran
+# and attracted/removed the ground pickups by then. Records queued here are
+# flushed by the parent BrotatoOnline clean_up_room() / end-wave flush.
 #
-# Rewards are applied on the host and sent through BrotatoOnline's dlc_pickups
-# "items" message; rows are marked as host-cleaning so a client applies the
-# reward even when it is for the client's own local player. Clients never run
-# this distribution path.
+# Distribution follows the game's own pickup eligibility:
+# - `RunData.can_pick_up_consumable(data, player)` must pass;
+# - meca chip: meca-only, or (not mutant-only and evolution > 0);
+# - mutation jar: mutant-only, or (not meca-only and evolution < 0);
+# - dual evolution players can take either when evolution != 0.
+# Every eligible living player gets one copy of each remaining pickup (crate
+# logic within the eligible group): same-direction players all get one, while
+# players of the other direction get nothing. No eligible player -> the pickup
+# is left on the ground untouched.
 
 const CP_BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
 
@@ -26,16 +28,12 @@ const SPECIAL_CONSUMABLE_IDS := {
 	"mutation_consumable_fruit": true,
 	"meca_parts_consumable": true,
 }
-const ITEM_DIRECTION := {
-	"mutation_consumable_fruit": "mutant",
-	"meca_parts_consumable": "meca",
-}
 
 
-func _on_EndWaveTimer_timeout() -> void:
+func clean_up_room() -> void:
 	if CP_BO_SETTINGS.gate(self, "ENABLE_SPECIAL_AUTO_COLLECT"):
 		_cp_auto_collect_specials()
-	._on_EndWaveTimer_timeout()
+	.clean_up_room()
 
 
 func _cp_is_special_pickup(data) -> bool:
@@ -61,14 +59,6 @@ func _cp_auto_collect_specials() -> void:
 	var targets = _cp_alive_players()
 	if targets.empty():
 		return
-	var directions := {}
-	var seen_directions := {}
-	for idx in targets:
-		var dir = _cp_player_direction(int(idx))
-		directions[int(idx)] = dir
-		if dir != "neutral":
-			seen_directions[dir] = true
-	var same_direction = seen_directions.size() <= 1
 	var online = _cp_is_online_session()
 	var seen_ids := {}
 	for consumable in consumables.duplicate():
@@ -90,14 +80,13 @@ func _cp_auto_collect_specials() -> void:
 			# Online specials always carry an id; without it we cannot sync.
 			continue
 		var kind = str(data.my_id)
-		var item_dir = str(ITEM_DIRECTION.get(kind, ""))
 		var receivers := []
 		for idx in targets:
-			var dir = str(directions.get(int(idx), "neutral"))
-			# Same direction: crate logic for everyone.
-			# Mixed directions: only the item's own route (+ neutral/dual).
-			if same_direction or dir == "neutral" or dir == item_dir:
+			if _cp_player_eligible(data, int(idx)):
 				receivers.append(int(idx))
+		if receivers.empty():
+			print("[CoopPlus][AutoPick] skip id=%s kind=%s no eligible player" % [id, kind])
+			continue
 		var handed = []
 		for idx in receivers:
 			var full_hp = _cp_player_full_hp(idx)
@@ -105,27 +94,30 @@ func _cp_auto_collect_specials() -> void:
 				call("_bo_apply_remote_reward", kind, idx, full_hp)
 			if online and id != "":
 				_cp_queue_pickup_record(id, kind, idx, full_hp)
-			handed.append("%d:%s" % [idx, str(directions.get(idx, "neutral"))])
+			handed.append(str(idx))
 		_cp_remove_special_node(consumable, id)
-		print("[CoopPlus][AutoPick] id=%s kind=%s item_dir=%s same_dir=%s -> [%s]" % [
-			id, kind, item_dir, str(same_direction), ", ".join(handed)])
+		print("[CoopPlus][AutoPick] id=%s kind=%s -> players=[%s]" % [id, kind, ", ".join(handed)])
 
 
-func _cp_player_direction(player_index: int) -> String:
-	if RunData.has_method("is_meca_only") and bool(RunData.is_meca_only(player_index)):
-		return "meca"
-	if RunData.has_method("is_mutant_only") and bool(RunData.is_mutant_only(player_index)):
-		return "mutant"
+# Mirrors the game's pickup eligibility for these two pickups (see
+# l4l-MoreThanEnoughPickup pickup_rules.gd / RunData.can_pick_up_consumable).
+func _cp_player_eligible(data, player_index: int) -> bool:
+	if RunData.has_method("can_pick_up_consumable") and not RunData.can_pick_up_consumable(data, player_index):
+		return false
+	var kind = str(data.my_id) if "my_id" in data else ""
 	var evolution = 0.0
 	if RunData.has_method("get_player_effect"):
 		evolution = float(RunData.get_player_effect(Keys.stat_evolution_hash, player_index))
-	var dual = false
-	if RunData.has_method("is_dual_evolution"):
-		dual = bool(RunData.is_dual_evolution(player_index))
-	var threshold = float(ItemService.EVOLUTION_CAMP_LOCK_THRESHOLD)
-	if not dual and abs(evolution) > threshold:
-		return "meca" if evolution > 0.0 else "mutant"
-	return "neutral"
+	var meca_only = RunData.has_method("is_meca_only") and bool(RunData.is_meca_only(player_index))
+	var mutant_only = RunData.has_method("is_mutant_only") and bool(RunData.is_mutant_only(player_index))
+	var dual = RunData.has_method("is_dual_evolution") and bool(RunData.is_dual_evolution(player_index))
+	if dual:
+		return evolution != 0.0
+	if kind == "meca_parts_consumable":
+		return meca_only or ((not mutant_only) and evolution > 0.0)
+	if kind == "mutation_consumable_fruit":
+		return mutant_only or ((not meca_only) and evolution < 0.0)
+	return true
 
 
 func _cp_queue_pickup_record(id: String, kind: String, player_index: int, full_hp: bool) -> void:
