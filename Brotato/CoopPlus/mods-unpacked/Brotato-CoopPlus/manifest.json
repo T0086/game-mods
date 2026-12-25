@@ -1,8 +1,8 @@
 {
     "name": "CoopPlus",
     "namespace": "Brotato",
-    "version_number": "0.3.4",
-    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近、固定视角大小开关（仅本机）、回合结束自动吸纳变异罐子与机械芯片开关（箱子逻辑每人一份，不含 evolution 果实）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
+    "version_number": "0.3.5",
+    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近、固定视角大小开关（仅本机）、回合结束自动吸纳变异罐子与机械芯片开关（同方向按箱子逻辑每人一份，不同方向各拿自己方向对应；不含 evolution 果实）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
     "website_url": "",
     "dependencies": [
         "six666-BrotatoOnline"
@@ -76,7 +76,7 @@
                     "ENABLE_SPECIAL_AUTO_COLLECT": {
                         "type": "boolean",
                         "default": true,
-                        "tooltip": "回合结束自动吸纳：只处理变异罐子（mutation_consumable_fruit）和机械芯片（meca_parts_consumable），波末按箱子逻辑给每个存活玩家各分一份；加/减 stat_evolution 的机械/变异进化果实不自动吸，保持原版走上去捡。"
+                        "tooltip": "回合结束自动吸纳：只处理变异罐子（mutation_consumable_fruit）和机械芯片（meca_parts_consumable）。全队同一进化方向时按箱子逻辑每人各一份；方向不同时各拿自己方向对应的（机械芯片给机械倾向，变异罐子给变异倾向，未定/双修都能拿）。进化果实不自动吸。"
                     },
                     "ENABLE_LINKED_STATS_FIX": {
                         "type": "boolean",
