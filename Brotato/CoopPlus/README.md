@@ -76,7 +76,8 @@
      「图标 + 数值」不附带属性名称文字；顺序：目前等级、进化、诅咒、最大生命值、
      生命再生、%生命窃取、%伤害、近战伤害、远程伤害、元素伤害、%攻击速度、%暴击率、
      工程学、范围、护甲、%闪避、%速度、幸运、收获；百分比属性数值带 `%`，
-     正值绿/负值红/0 白（诅咒 0 紫）。
+     正值绿/负值红/0 白（诅咒 0 紫）；**进化值单独着色**：负数（变异）绿 `#6abe30`，
+     正数（科技）蓝 `#5b6ee1`，0 白。
    - **伤害测算面板**：战斗中显示全队伤害表，暂停时可看来源明细；商店自动隐藏。
      开关 `ENABLE_DAMAGE_METER`（中文标签「伤害测算面板（仅本机，可拖动）」），默认开启。
      面板可用**鼠标左键拖动**，位置保存到 `user://coop_plus/damage_meter.json`，下次启动记住。
@@ -116,11 +117,11 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.15.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.16.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.15.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.16.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -174,7 +175,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.15.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.16.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

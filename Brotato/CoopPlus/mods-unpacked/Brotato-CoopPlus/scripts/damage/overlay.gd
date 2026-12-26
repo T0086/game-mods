@@ -209,7 +209,15 @@ func refresh_attributes(entries: Array, player_count: int = 0) -> void:
 				# "%" stats remain unambiguous.
 				panel.cells[i].text = "%s%s" % [number(field.value), field.suffix]
 				var color = Color("76ff76") if float(field.value) > 0 else Color("ff6666") if float(field.value) < 0 else Color.white
-				if key == "stat_curse" and float(field.value) == 0.0:
+				if key == "stat_evolution":
+					# 进化值：负数=变异路线（绿），正数=科技路线（蓝），0 白色。
+					if float(field.value) < 0:
+						color = Color("6abe30")
+					elif float(field.value) > 0:
+						color = Color("5b6ee1")
+					else:
+						color = Color.white
+				elif key == "stat_curse" and float(field.value) == 0.0:
 					color = Color("ca61ff")
 				panel.cells[i].add_color_override("font_color", color)
 	_layout()
