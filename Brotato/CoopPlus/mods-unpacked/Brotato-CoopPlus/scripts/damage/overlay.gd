@@ -205,9 +205,9 @@ func refresh_attributes(entries: Array, player_count: int = 0) -> void:
 				var path = STAT_ICONS[key] if STAT_ICONS.has(key) else ""
 				panel.icons[i].texture = load(path) if path != "" and ResourceLoader.exists(path) else null
 				panel.icons[i].visible = panel.icons[i].texture != null
-				# Always show the stat name + value (not icon-only): all numeric
-				# stats stay readable, e.g. 吸血 / 闪避 / 暴伤 / 进化.
-				panel.cells[i].text = "%s %s%s" % [str(field.name), number(field.value), field.suffix]
+				# Icon + value only (no stat-name text); percent sign kept so
+				# "%" stats remain unambiguous.
+				panel.cells[i].text = "%s%s" % [number(field.value), field.suffix]
 				var color = Color("76ff76") if float(field.value) > 0 else Color("ff6666") if float(field.value) < 0 else Color.white
 				if key == "stat_curse" and float(field.value) == 0.0:
 					color = Color("ca61ff")
@@ -419,7 +419,7 @@ func _apply_text_sizes(factor: float, stats_factor: float) -> void:
 			panel.list.add_constant_override("vseparation", int(round(2 * stats_factor)))
 			for i in range(panel.cells.size()):
 				panel.cells[i].add_font_override("font", stats_font)
-				panel.cells[i].rect_min_size.x = round(108 * stats_factor)
+				panel.cells[i].rect_min_size.x = round(48 * stats_factor)
 				panel.icons[i].rect_min_size = Vector2.ONE * round((22 if stats_stacked else 24) * stats_factor)
 				panel.rows[i].add_constant_override("separation", int(round(7 * stats_factor)))
 
