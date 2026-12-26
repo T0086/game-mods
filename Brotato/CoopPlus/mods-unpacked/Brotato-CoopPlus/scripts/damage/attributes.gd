@@ -7,11 +7,15 @@ const FIELDS = [
 	["stat_lifesteal", "吸血", "%"], ["stat_percent_damage", "伤害", "%"],
 	["stat_melee_damage", "近战", ""], ["stat_ranged_damage", "远程", ""],
 	["stat_elemental_damage", "元素", ""], ["stat_attack_speed", "攻速", "%"],
-	["stat_crit_chance", "暴击", "%"], ["stat_engineering", "工程", ""],
-	["stat_range", "范围", ""], ["stat_armor", "护甲", ""],
-	["stat_dodge", "闪避", "%"], ["stat_speed", "速度", "%"],
-	["stat_luck", "幸运", ""], ["stat_harvesting", "收获", ""],
-	["stat_curse", "诅咒", ""]
+	["stat_crit_chance", "暴击", "%"], ["stat_crit_damage", "暴伤", "%"],
+	["stat_engineering", "工程", ""], ["stat_range", "范围", ""],
+	["stat_armor", "护甲", ""], ["stat_dodge", "闪避", "%"],
+	["stat_speed", "速度", "%"], ["stat_luck", "幸运", ""],
+	["stat_harvesting", "收获", ""], ["stat_curse", "诅咒", ""],
+	["stat_structure_percent_damage", "建筑增伤", "%"],
+	["stat_structure_range", "建筑射程", ""],
+	["stat_evolution", "进化", ""], ["stat_levels", "等级", ""],
+	["stat_materials", "材料", ""]
 ]
 
 func sample(utils, keys, api, player_count: int) -> Array:

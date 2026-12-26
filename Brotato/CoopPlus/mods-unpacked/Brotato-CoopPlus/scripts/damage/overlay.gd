@@ -142,7 +142,7 @@ func _create_attributes() -> void:
 		list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(list)
 		var panel = {"box": box, "list": list, "title": title, "rows": [], "icons": [], "cells": []}
-		for i in range(18):
+		for i in range(24):
 			var row = HBoxContainer.new()
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_constant_override("separation", 7)
@@ -192,7 +192,9 @@ func refresh_attributes(entries: Array, player_count: int = 0) -> void:
 				var path = "res://items/upgrades/%s.png" % STAT_ICONS[key] if STAT_ICONS.has(key) else "res://dlcs/dlc_1/upgrades/curse/curse.png" if key == "stat_curse" else ""
 				panel.icons[i].texture = load(path) if ResourceLoader.exists(path) else null
 				panel.icons[i].visible = panel.icons[i].texture != null
-				panel.cells[i].text = ("" if panel.icons[i].visible else str(field.name) + " ") + "%s%s" % [number(field.value), field.suffix]
+				# Always show the stat name + value (not icon-only): all numeric
+				# stats stay readable, e.g. 吸血 / 闪避 / 暴伤 / 进化.
+				panel.cells[i].text = "%s %s%s" % [str(field.name), number(field.value), field.suffix]
 				var color = Color("76ff76") if float(field.value) > 0 else Color("ff6666") if float(field.value) < 0 else Color.white
 				panel.cells[i].add_color_override("font_color", color)
 	_layout()
@@ -402,7 +404,7 @@ func _apply_text_sizes(factor: float, stats_factor: float) -> void:
 			panel.list.add_constant_override("vseparation", int(round(2 * stats_factor)))
 			for i in range(panel.cells.size()):
 				panel.cells[i].add_font_override("font", stats_font)
-				panel.cells[i].rect_min_size.x = round(48 * stats_factor)
+				panel.cells[i].rect_min_size.x = round(86 * stats_factor)
 				panel.icons[i].rect_min_size = Vector2.ONE * round((22 if stats_stacked else 24) * stats_factor)
 				panel.rows[i].add_constant_override("separation", int(round(7 * stats_factor)))
 

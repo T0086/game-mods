@@ -70,8 +70,12 @@
 9. **联机伤害统计与本人属性**（复刻自 `local-QuietDamageMeter`「土豆战况」0.3.6，脚本已适配进 CoopPlus）
    - 房主统计全队伤害（波均 DPS / 本波 / 本局 / 暂停来源明细），通过
      `Brotato-CoopPlus` 的 `damage_state_v1` 路由同步给客机；客机只显示房主快照。
-   - **本人属性面板**：按本机槽位读取实时属性图标与数值；本地多玩家显示各自属性。
+   - **本人属性面板**：按本机槽位读取实时属性；本地多玩家显示各自属性。
      开关 `ENABLE_PLAYER_ATTRIBUTES`（中文标签「本人属性面板（仅本机）」），默认开启。
+     v0.3.13 起左侧列表显示**全部数值**（不再只按基础分组/图标隐藏名称）：
+     生命、再生、吸血、伤害、近战、远程、元素、攻速、暴击、暴伤、工程、范围、
+     护甲、闪避、速度、幸运、收获、诅咒、建筑增伤、建筑射程、进化、等级、材料；
+     每行固定显示「名称 + 数值」，图标只作辅助。
    - **伤害测算面板**：战斗中显示全队伤害表，暂停时可看来源明细；商店自动隐藏。
      开关 `ENABLE_DAMAGE_METER`（中文标签「伤害测算面板（仅本机，可拖动）」），默认开启。
      面板可用**鼠标左键拖动**，位置保存到 `user://coop_plus/damage_meter.json`，下次启动记住。
@@ -111,11 +115,11 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.12.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.13.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.12.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.13.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -169,7 +173,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.12.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.13.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 
