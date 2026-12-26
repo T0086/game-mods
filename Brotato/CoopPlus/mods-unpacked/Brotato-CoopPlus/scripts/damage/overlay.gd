@@ -4,15 +4,28 @@ const BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_sett
 const POSITION_FILE = "user://coop_plus/damage_meter.json"
 
 const COLORS = [Color("7fd4ff"), Color("ffba73"), Color("bd9cff"), Color("9be09f")]
+# Vanilla stat-panel small icons (res://items/stats/...), matching the
+# in-game 属性 screen instead of the larger upgrade icons.
 const STAT_ICONS = {
-	"stat_max_hp": "health/health", "stat_hp_regeneration": "health_regeneration/health_regen",
-	"stat_lifesteal": "lifesteal/lifesteal", "stat_percent_damage": "percent_damage/percent_dmg",
-	"stat_melee_damage": "melee_damage/melee_dmg", "stat_ranged_damage": "ranged_damage/ranged_dmg",
-	"stat_elemental_damage": "elemental_damage/elemental_dmg", "stat_attack_speed": "attack_speed/attack_speed",
-	"stat_crit_chance": "crit_chance/crit_chance", "stat_engineering": "engineering/engineering",
-	"stat_range": "range/range", "stat_armor": "armor/flat_dmg_reduction",
-	"stat_dodge": "dodge/dodge", "stat_speed": "speed/speed",
-	"stat_luck": "luck/consumable_drop_chance", "stat_harvesting": "harvesting/harvesting"
+	"stat_levels": "res://items/upgrades/upgrade_icon.png",
+	"stat_evolution": "res://items/stats/evolution.png",
+	"stat_curse": "res://dlcs/dlc_1/resources/graphics/curse_icon.png",
+	"stat_max_hp": "res://items/stats/max_hp.png",
+	"stat_hp_regeneration": "res://items/stats/hp_regeneration.png",
+	"stat_lifesteal": "res://items/stats/lifesteal.png",
+	"stat_percent_damage": "res://items/stats/percent_damage.png",
+	"stat_melee_damage": "res://items/stats/melee_damage.png",
+	"stat_ranged_damage": "res://items/stats/ranged_damage.png",
+	"stat_elemental_damage": "res://items/stats/elemental_damage.png",
+	"stat_attack_speed": "res://items/stats/attack_speed.png",
+	"stat_crit_chance": "res://items/stats/crit_chance.png",
+	"stat_engineering": "res://items/stats/engineering.png",
+	"stat_range": "res://items/stats/range.png",
+	"stat_armor": "res://items/stats/armor.png",
+	"stat_dodge": "res://items/stats/dodge.png",
+	"stat_speed": "res://items/stats/speed.png",
+	"stat_luck": "res://items/stats/luck.png",
+	"stat_harvesting": "res://items/stats/harvesting.png"
 }
 var hud
 var grid
@@ -142,7 +155,7 @@ func _create_attributes() -> void:
 		list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(list)
 		var panel = {"box": box, "list": list, "title": title, "rows": [], "icons": [], "cells": []}
-		for i in range(24):
+		for i in range(19):
 			var row = HBoxContainer.new()
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_constant_override("separation", 7)
@@ -189,13 +202,15 @@ func refresh_attributes(entries: Array, player_count: int = 0) -> void:
 			if i < values.size():
 				var field = values[i]
 				var key = str(field.get("key", ""))
-				var path = "res://items/upgrades/%s.png" % STAT_ICONS[key] if STAT_ICONS.has(key) else "res://dlcs/dlc_1/upgrades/curse/curse.png" if key == "stat_curse" else ""
-				panel.icons[i].texture = load(path) if ResourceLoader.exists(path) else null
+				var path = STAT_ICONS[key] if STAT_ICONS.has(key) else ""
+				panel.icons[i].texture = load(path) if path != "" and ResourceLoader.exists(path) else null
 				panel.icons[i].visible = panel.icons[i].texture != null
 				# Always show the stat name + value (not icon-only): all numeric
 				# stats stay readable, e.g. 吸血 / 闪避 / 暴伤 / 进化.
 				panel.cells[i].text = "%s %s%s" % [str(field.name), number(field.value), field.suffix]
 				var color = Color("76ff76") if float(field.value) > 0 else Color("ff6666") if float(field.value) < 0 else Color.white
+				if key == "stat_curse" and float(field.value) == 0.0:
+					color = Color("ca61ff")
 				panel.cells[i].add_color_override("font_color", color)
 	_layout()
 
@@ -404,7 +419,7 @@ func _apply_text_sizes(factor: float, stats_factor: float) -> void:
 			panel.list.add_constant_override("vseparation", int(round(2 * stats_factor)))
 			for i in range(panel.cells.size()):
 				panel.cells[i].add_font_override("font", stats_font)
-				panel.cells[i].rect_min_size.x = round(86 * stats_factor)
+				panel.cells[i].rect_min_size.x = round(108 * stats_factor)
 				panel.icons[i].rect_min_size = Vector2.ONE * round((22 if stats_stacked else 24) * stats_factor)
 				panel.rows[i].add_constant_override("separation", int(round(7 * stats_factor)))
 
