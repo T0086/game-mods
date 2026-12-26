@@ -35,3 +35,4 @@ if (Test-Path $betterZip) {
 }
 Write-Host "完成。启动游戏后检查 %APPDATA%\Brotato\logs\modloader.log 里是否有 Brotato-CoopPlus-v$ver.zip 与 Brotato-CoopPlus。"
 
+

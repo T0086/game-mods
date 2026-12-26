@@ -25,8 +25,21 @@ func sample(utils, keys, api, player_count: int) -> Array:
 	var result = []
 	if not is_instance_valid(utils) or not utils.has_method("get_stat"):
 		return result
+	# Utils.get_stat(hash, slot) dereferences RunData.players_data[slot]; calling it
+	# for a local slot that does not exist yet (selection / scene transition, or a
+	# client before its slot data is installed) crashes the engine at the native
+	# Variant call with 0xc0000005 (same offset as the old lobby crash). Skip such
+	# slots instead -- the panel shows "等待玩家槽位" and resumes once data exists.
+	var players_data = null
+	var tree = Engine.get_main_loop()
+	if tree != null and tree is SceneTree and tree.root != null:
+		var run_data = tree.root.get_node_or_null("RunData")
+		if run_data != null:
+			players_data = run_data.get("players_data")
 	for index in indices:
 		if typeof(index) != TYPE_INT or index < 0 or index >= player_count:
+			continue
+		if typeof(players_data) != TYPE_ARRAY or index >= players_data.size() or players_data[index] == null:
 			continue
 		var values = []
 		for field in FIELDS:

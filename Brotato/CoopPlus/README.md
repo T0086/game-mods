@@ -76,6 +76,10 @@
      开关 `ENABLE_DAMAGE_METER`（中文标签「伤害测算面板（仅本机，可拖动）」），默认开启。
      面板可用**鼠标左键拖动**，位置保存到 `user://coop_plus/damage_meter.json`，下次启动记住。
    - 独立版 `QuietDamageMeter` 与 CoopPlus 同时开会重复显示，启用 CoopPlus 后应停用它。
+   - **安全校验（v0.3.11）**：`attributes.sample` 调 `Utils.get_stat` 前先检查
+     `RunData.players_data[slot]` 是否存在；选择界面/场景切换或本机槽位数据还没装好时
+     直接跳过该槽位（面板显示等待），避免引擎在 `_VariantCall::FuncData::call`
+     （偏移 `0x16f8192`）空指针崩溃。
 10. **队友标记遮挡修复**
    - 玩家头顶的 P1/P2… 定位徽标画在 CanvasLayer 60；战后升级/属性选择、
      物品箱、结算、暂停、商店等面板在默认 CanvasLayer 上，之前会被徽标「穿透」。
@@ -90,11 +94,11 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.10.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.11.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.10.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.11.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -148,7 +152,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.10.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.11.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 
