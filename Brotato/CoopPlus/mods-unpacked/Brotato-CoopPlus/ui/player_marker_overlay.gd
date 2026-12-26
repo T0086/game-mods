@@ -8,6 +8,16 @@ extends Control
 const LOG_NAME = "Brotato-CoopPlus"
 const TOGGLE_KEY = KEY_F7
 
+# Teammate HP/XP display mode (ModOptions enum):
+#   full     - current full corner HUDs
+#   compact  - shrink only the remote teammates' corner HUDs
+#   overhead - hide remote corner HUDs; draw level + HP bar above their heads
+const HUD_MODE_KEY := "COOP_TEAMMATE_HUD_MODE"
+const HUD_MODE_FULL := "全显示"
+const HUD_MODE_COMPACT := "缩小四角"
+const HUD_MODE_OVERHEAD := "只在队友头上"
+const HUD_CORNER_SCALE := 0.68
+
 const API_GROUP = "brotato_online_api"
 const LOCATOR_PATH = "/root/ModLoader/six666-BrotatoOnline/BrotatoOnlineRuntimeLocator"
 
@@ -84,8 +94,9 @@ func _feature_enabled() -> bool:
 
 func _process(delta: float) -> void:
         _poll_toggle()
+        _apply_corner_hud_mode()
 
-        if not enabled or not _feature_enabled() or not _is_in_battle_scene():
+        if not _is_in_battle_scene() or (not enabled or not _feature_enabled()) and _get_hud_mode() != HUD_MODE_OVERHEAD:
                 # 从显示切到隐藏时重绘一次清空画布，随后停止每帧重绘
                 if _was_drawing:
                         _was_drawing = false
@@ -96,6 +107,59 @@ func _process(delta: float) -> void:
         _sync_rect()
         _time += delta
         update()
+
+
+func _get_hud_mode() -> String:
+        var service = get_node_or_null("/root/CoopPlusSettings")
+        if service != null and service.has_method("get_value"):
+                return str(service.get_value(HUD_MODE_KEY))
+        return HUD_MODE_FULL
+
+
+func _local_indices_for_hud() -> Array:
+        var indices = _get_local_indices()
+        if indices.empty():
+                return [0]
+        return indices
+
+
+func _apply_corner_hud_mode() -> void:
+        var scene = _get_battle_scene()
+        if scene == null:
+                return
+        var hud = scene.get_node_or_null("UI/HUD")
+        if hud == null:
+                return
+        var mode = _get_hud_mode()
+        var local_indices = _local_indices_for_hud()
+        for index in range(4):
+                var container = hud.get_node_or_null("LifeContainerP%d" % (index + 1))
+                if not (container is Control):
+                        continue
+                if local_indices.has(index):
+                        # Keep our own corner HUD untouched in every mode.
+                        continue
+                if mode == HUD_MODE_COMPACT:
+                        container.rect_pivot_offset = _corner_pivot(container, index)
+                        container.rect_scale = Vector2(HUD_CORNER_SCALE, HUD_CORNER_SCALE)
+                else:
+                        container.rect_scale = Vector2.ONE
+                        container.rect_pivot_offset = Vector2.ZERO
+                container.modulate = Color(1.0, 1.0, 1.0, 0.0 if mode == HUD_MODE_OVERHEAD else 1.0)
+
+
+# Scale toward the inside corner so a top-right/bottom-right HUD shrinks inward
+# instead of sliding off-screen.
+func _corner_pivot(container: Control, index: int) -> Vector2:
+        var view = _get_view_size()
+        var pos = container.rect_position
+        var size = container.rect_size
+        var pivot = Vector2.ZERO
+        if pos.x + size.x * 0.5 > view.x * 0.5:
+                pivot.x = size.x
+        if pos.y + size.y * 0.5 > view.y * 0.5:
+                pivot.y = size.y
+        return pivot
 
 
 func _poll_toggle() -> void:
@@ -110,7 +174,11 @@ func _poll_toggle() -> void:
 
 
 func _draw() -> void:
-        if not enabled or not _feature_enabled() or not _is_in_battle_scene():
+        if not _is_in_battle_scene():
+                return
+        var markers_on = enabled and _feature_enabled()
+        var mode = _get_hud_mode()
+        if not markers_on and mode != HUD_MODE_OVERHEAD:
                 return
 
         var players = _get_players()
@@ -132,24 +200,37 @@ func _draw() -> void:
                 var pos = player.get_global_transform_with_canvas().origin
                 # 只有本地操控的玩家用高对比白描边，远端玩家略透明
                 var is_local = local_indices.empty() or local_indices.has(index)
+                var marker_center = Vector2.ZERO
+                var has_center = false
 
-                if inner.has_point(pos):
-                        var offset = HEAD_OFFSET * _get_canvas_scale(player)
-                        _draw_marker(pos + Vector2(0.0, -offset + bob), Vector2.DOWN, index, is_local, 1.0)
-                else:
-                        # 玩家在可视区域外：箭头贴边并指向其真实位置
-                        var clamped = Vector2(
-                                clamp(pos.x, inner.position.x, inner_end.x),
-                                clamp(pos.y, inner.position.y, inner_end.y)
-                        )
-                        var dir = pos - clamped
-                        if dir.length() < 0.001:
-                                dir = Vector2.DOWN
-                        dir = dir.normalized()
-                        _draw_marker(clamped + dir * (POINTER_LENGTH * 0.5), dir, index, is_local, EDGE_ARROW_SCALE)
+                if markers_on:
+                        if inner.has_point(pos):
+                                var offset = HEAD_OFFSET * _get_canvas_scale(player)
+                                marker_center = _draw_marker(pos + Vector2(0.0, -offset + bob), Vector2.DOWN, index, is_local, 1.0)
+                                has_center = true
+                        else:
+                                # 玩家在可视区域外：箭头贴边并指向其真实位置
+                                var clamped = Vector2(
+                                        clamp(pos.x, inner.position.x, inner_end.x),
+                                        clamp(pos.y, inner.position.y, inner_end.y)
+                                )
+                                var dir = pos - clamped
+                                if dir.length() < 0.001:
+                                        dir = Vector2.DOWN
+                                dir = dir.normalized()
+                                marker_center = _draw_marker(clamped + dir * (POINTER_LENGTH * 0.5), dir, index, is_local, EDGE_ARROW_SCALE)
+                                has_center = true
+                elif inner.has_point(pos):
+                        # Mode 3 with the P# marker layer switched off: still draw
+                        # the overhead level/HP bar at the player's head anchor.
+                        var off = HEAD_OFFSET * _get_canvas_scale(player)
+                        marker_center = pos + Vector2(0.0, -off + bob)
+                        has_center = true
+                if has_center and mode == HUD_MODE_OVERHEAD and not is_local:
+                        _draw_teammate_overhead(player, index, marker_center)
 
 
-func _draw_marker(tip: Vector2, dir: Vector2, index: int, is_local: bool, size_scale: float) -> void:
+func _draw_marker(tip: Vector2, dir: Vector2, index: int, is_local: bool, size_scale: float) -> Vector2:
         var color = _get_player_color(index)
         if not is_local:
                 color.a = REMOTE_ALPHA
@@ -205,7 +286,7 @@ func _draw_marker(tip: Vector2, dir: Vector2, index: int, is_local: bool, size_s
         )
 
         if _font == null:
-                return
+                return center
 
         var text = "P" + str(index + 1)
         var text_width = _font.get_string_size(text).x
@@ -221,6 +302,52 @@ func _draw_marker(tip: Vector2, dir: Vector2, index: int, is_local: bool, size_s
         draw_string(_font, text_pos + Vector2(0.0, 1.0), text, OUTLINE_COLOR)
         draw_string(_font, text_pos, text, text_color)
         draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+        return center
+
+
+func _draw_teammate_overhead(player, index: int, center: Vector2) -> void:
+        if _font == null:
+                return
+        var current_stats = player.get("current_stats")
+        var max_stats = player.get("max_stats")
+        var hp = 0.0
+        var max_hp = 1.0
+        if current_stats != null:
+                hp = float(current_stats.get("health"))
+        if max_stats != null:
+                max_hp = float(max_stats.get("health"))
+        if max_hp <= 0.0:
+                max_hp = 1.0
+        var ratio = clamp(hp / max_hp, 0.0, 1.0)
+        var level = _player_level(index)
+        var bar_width = 62.0
+        var bar_height = 7.0
+        var bar_pos = Vector2(center.x - bar_width * 0.5, center.y - BADGE_HEIGHT * 0.5 - 14.0)
+        draw_rect(Rect2(bar_pos - Vector2(1.5, 1.5), Vector2(bar_width + 3.0, bar_height + 3.0)), Color(0.02, 0.025, 0.035, 0.92), true)
+        draw_rect(Rect2(bar_pos, Vector2(bar_width, bar_height)), Color(0.28, 0.08, 0.08, 0.95), true)
+        var fill = Color(0.35, 0.85, 0.45) if ratio > 0.5 else Color(0.95, 0.8, 0.25) if ratio > 0.25 else Color(0.95, 0.3, 0.3)
+        draw_rect(Rect2(bar_pos, Vector2(bar_width * ratio, bar_height)), fill, true)
+        draw_rect(Rect2(bar_pos, Vector2(bar_width, bar_height)), Color(1.0, 1.0, 1.0, 0.85), false, 1.0)
+        var text = "Lv.%d" % level
+        var text_width = _font.get_string_size(text).x
+        var text_pos = Vector2(center.x - text_width * 0.5 + 1.0, bar_pos.y - 4.0)
+        draw_string(_font, text_pos + Vector2(-1.0, 0.0), text, OUTLINE_COLOR)
+        draw_string(_font, text_pos + Vector2(1.0, 0.0), text, OUTLINE_COLOR)
+        draw_string(_font, text_pos + Vector2(0.0, -1.0), text, OUTLINE_COLOR)
+        draw_string(_font, text_pos + Vector2(0.0, 1.0), text, OUTLINE_COLOR)
+        draw_string(_font, text_pos, text, LIGHT_TEXT_COLOR)
+
+
+func _player_level(index: int) -> int:
+        var run_data = get_node_or_null("/root/RunData")
+        if run_data != null:
+                var players_data = run_data.get("players_data")
+                if typeof(players_data) == TYPE_ARRAY and index >= 0 and index < players_data.size() and players_data[index] != null:
+                        var pd = players_data[index]
+                        var value = pd.get("current_level")
+                        if typeof(value) in [TYPE_INT, TYPE_REAL]:
+                                return int(max(1, int(value)))
+        return 1
 
 
 func _draw_marker_layer(tip: Vector2, base: Vector2, side: Vector2, pointer_half_width: float, center: Vector2, half_width: float, half_height: float, corner: float, color: Color) -> void:

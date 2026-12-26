@@ -85,20 +85,37 @@
      物品箱、结算、暂停、商店等面板在默认 CanvasLayer 上，之前会被徽标「穿透」。
      现在 `player_marker_overlay.gd` 只要检测到这些面板可见，或联机阶段不是
      `battle`，就隐藏标记并清空画布。
+11. **队友血量/经验三档显示（仅本机）**
+   - ModOptions 下拉项 `COOP_TEAMMATE_HUD_MODE`，默认「全显示」：
+     1. **全显示**：原版四角 `LifeContainerP1..P4`；
+     2. **缩小四角**：把远程队友的角落 HUD 缩到 68%（自己的不动）；
+     3. **只在队友头上**：隐藏远程队友四角 HUD（自己的不动），在队友头顶
+        P# 标记上方画等级 `Lv.X` 和血条（按本机槽位识别远程队友，支持多副机）。
+   - 头顶血条从 Player 的 `current_stats/max_stats.health` 读取，等级从
+     `RunData.players_data[index].current_level` 读取；即使关闭 `ENABLE_PLAYER_MARKERS`
+     （P# 标记层），第三档仍会画头顶血条。
+12. **变异/科技路线锁拦截（联机）**
+   - `main_auto_pickup.gd` 在 `on_consumable_picked_up` 最外层校验进化果实：
+     `meca_only` 角色只许科技果、`mutant_only` 只许变异果；普通角色
+     |evolution| > 2 时按正负号锁路线（-3 以下只许变异果，+3 以上只许科技果）；
+     双修两种都可。发现反方向果实时直接拦下，不扣/不应用奖励，果实留在地上。
+   - 背景：联机时进化果可能按「击杀者」的路线掉落，其他玩家捡起时未必被原版锁拦住；
+     肿瘤（`item_tumor`）只在异变复制效果时生成，不随进化值 -8 自动给，所以「-8 没肿瘤」
+     本身不是丢物品。
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
 `ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
 `ENABLE_CAMERA_ZOOM`、`ENABLE_FIXED_CAMERA_ZOOM`、`FIXED_CAMERA_ZOOM_SCALE`、`ENABLE_SELF_CAMERA_LOCK`、`ENABLE_SPECIAL_AUTO_COLLECT`、
-`ENABLE_DAMAGE_METER`、`ENABLE_PLAYER_ATTRIBUTES`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
+`ENABLE_DAMAGE_METER`、`ENABLE_PLAYER_ATTRIBUTES`、`COOP_TEAMMATE_HUD_MODE`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
 
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.11.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.12.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.11.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.12.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -152,7 +169,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.11.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.12.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

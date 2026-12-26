@@ -49,6 +49,7 @@ const SETTINGS_LABELS = {
         "ENABLE_SELF_CAMERA_LOCK": ["Lock camera to own character (this PC)", "锁定镜头到自己角色（仅本机）"],
         "ENABLE_DAMAGE_METER": ["Damage meter panel (this PC)", "伤害测算面板（仅本机，可拖动）"],
         "ENABLE_PLAYER_ATTRIBUTES": ["Own attributes panel (this PC)", "本人属性面板（仅本机）"],
+        "COOP_TEAMMATE_HUD_MODE": ["Teammate HP/XP display (3 modes)", "队友血量/经验显示（三档，仅本机）"],
         "ENABLE_SPECIAL_AUTO_COLLECT": ["Auto pickup mutation jars & meca parts (all players)", "回合结束自动吸纳变异罐子与机械芯片（需全房一致）"],
         "ENABLE_LINKED_STATS_FIX": ["Stat link fix (all players)", "二阶属性修复（需全房一致）"],
         "ENABLE_UPSTREAM_HOTFIXES": ["Upstream hotfixes (all players)", "上游联机热修复（需全房一致）"],

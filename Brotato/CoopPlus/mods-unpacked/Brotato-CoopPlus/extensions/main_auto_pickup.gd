@@ -28,12 +28,75 @@ const SPECIAL_CONSUMABLE_IDS := {
 	"mutation_consumable_fruit": true,
 	"meca_parts_consumable": true,
 }
+const EVOLUTION_FRUIT_IDS := {
+	"meca_consumable_fruit": true,
+	"mutant_consumable_fruit": true,
+}
 
 
 func clean_up_room() -> void:
 	if CP_BO_SETTINGS.gate(self, "ENABLE_SPECIAL_AUTO_COLLECT"):
 		_cp_auto_collect_specials()
 	.clean_up_room()
+
+
+# Co-op evolution route lock: an evolution fruit of the opposite colour must not
+# be picked up once the player is locked to a route (or is a meca-only /
+# mutant-only character). BrotatoOnline can spawn a fruit from any killer's
+# route and the vanilla pickup path does not always enforce the sign lock for a
+# remote drop, so validate here before forwarding to the online/vanilla handler.
+func on_consumable_picked_up(consumable, player_index: int) -> void:
+	if is_instance_valid(consumable) and not bool(consumable.get("already_picked_up")):
+		var data = consumable.get("consumable_data")
+		if _cp_is_evolution_fruit(data) and not _cp_evolution_fruit_allowed(data, player_index):
+			if CP_BO_SETTINGS.gate(self, "VERBOSE_LOG"):
+				print("[CoopPlus][EvolutionLock] blocked %s for P%d" % [str(data.my_id), player_index + 1])
+			consumable.set("already_picked_up", false)
+			return
+	.on_consumable_picked_up(consumable, player_index)
+
+
+func _cp_is_evolution_fruit(data) -> bool:
+	if data == null:
+		return false
+	if "my_id" in data and EVOLUTION_FRUIT_IDS.has(str(data.my_id)):
+		return true
+	if "my_id_hash" in data:
+		var h = int(data.my_id_hash)
+		return h == int(Keys.consumable_meca_fruit_hash) or h == int(Keys.consumable_mutant_fruit_hash)
+	return false
+
+
+func _cp_evolution_fruit_allowed(data, player_index: int) -> bool:
+	if player_index < 0:
+		return false
+	if RunData.has_method("can_pick_up_consumable") and not RunData.can_pick_up_consumable(data, player_index):
+		return false
+	var kind = str(data.my_id) if "my_id" in data else ""
+	var is_meca_fruit = kind == "meca_consumable_fruit"
+	if not is_meca_fruit and kind != "mutant_consumable_fruit":
+		var h = int(data.my_id_hash) if "my_id_hash" in data else 0
+		is_meca_fruit = h == int(Keys.consumable_meca_fruit_hash)
+		if not is_meca_fruit and h != int(Keys.consumable_mutant_fruit_hash):
+			return true
+	var meca_only = RunData.has_method("is_meca_only") and bool(RunData.is_meca_only(player_index))
+	var mutant_only = RunData.has_method("is_mutant_only") and bool(RunData.is_mutant_only(player_index))
+	var dual = RunData.has_method("is_dual_evolution") and bool(RunData.is_dual_evolution(player_index))
+	if dual:
+		return true
+	if meca_only:
+		return is_meca_fruit
+	if mutant_only:
+		return not is_meca_fruit
+	var evolution = 0.0
+	if RunData.has_method("get_player_effect"):
+		evolution = float(RunData.get_player_effect(Keys.stat_evolution_hash, player_index))
+	if abs(evolution) > 2.0:
+		if evolution > 0.0:
+			return is_meca_fruit
+		if evolution < 0.0:
+			return not is_meca_fruit
+	return true
 
 
 func _cp_is_special_pickup(data) -> bool:
