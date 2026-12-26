@@ -114,6 +114,8 @@ func _cp_grant_shared_special(data, kind: String, id: String, picker_index: int)
 		var target = int(idx)
 		if target == picker_index:
 			continue
+		if _cp_pickup_already_received(id, target):
+			continue
 		if not _cp_player_eligible(data, target):
 			continue
 		var full_hp = _cp_player_full_hp(target)
@@ -209,6 +211,20 @@ func _cp_evolution_fruit_allowed(data, player_index: int) -> bool:
 	return true
 
 
+func _cp_pickup_removed(id: String) -> bool:
+	if id == "":
+		return false
+	var removed = get("_bo_removed")
+	return typeof(removed) == TYPE_DICTIONARY and removed.has(id)
+
+
+func _cp_pickup_already_received(id: String, player_index: int) -> bool:
+	if id == "":
+		return false
+	var received = get("_bo_received")
+	return typeof(received) == TYPE_DICTIONARY and received.has(str(player_index) + ":" + id)
+
+
 func _cp_is_special_pickup(data) -> bool:
 	if data == null:
 		return false
@@ -247,6 +263,8 @@ func _cp_auto_collect_specials() -> void:
 			id = str(consumable.get_meta("bo_pickup"))
 		if id != "":
 			if seen_ids.has(id):
+				continue
+			if _cp_pickup_removed(id):
 				continue
 			seen_ids[id] = true
 		elif online:

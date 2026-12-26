@@ -74,6 +74,9 @@
      标记，保证客户端自己槽位也会应用远程奖励。开关
      `ENABLE_SPECIAL_PICKUP_SHARE`（中文标签「直接拾取变异罐子/机械芯片全队共享（需全房一致）」），
      默认开启。旧的 v0.3.16 及以前只实现了回合结束自动吸纳，波次中手动捡不共享。
+     **去重（v0.3.18）**：直接共享与回合结束自动吸纳共用 `_bo_received[玩家:id]`
+     去重键；自动吸纳额外跳过 `_bo_removed` 里已处理的 id；共享补发前也检查
+     `_bo_received`，避免波末竞态/延迟记录导致同一玩家拿两次。
 9. **联机伤害统计与本人属性**（复刻自 `local-QuietDamageMeter`「土豆战况」0.3.6，脚本已适配进 CoopPlus）
    - 房主统计全队伤害（波均 DPS / 本波 / 本局 / 暂停来源明细），通过
      `Brotato-CoopPlus` 的 `damage_state_v1` 路由同步给客机；客机只显示房主快照。
@@ -124,11 +127,11 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.17.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.18.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.17.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.18.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -182,7 +185,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.17.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.18.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 
