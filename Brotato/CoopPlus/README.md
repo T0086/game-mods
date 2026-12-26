@@ -67,6 +67,13 @@
    - **不处理**机械/变异进化果实（`meca_consumable_fruit` / `mutant_consumable_fruit`，
      即加减 `stat_evolution` 的那种）：不自动吸，保持原版走上去捡。
    - 默认开启，可在 ModOptions 的 `ENABLE_SPECIAL_AUTO_COLLECT` 关掉。
+   - **游戏中直接拾取也全队共享（v0.3.17）**：任意玩家在波次中直接捡起
+     `mutation_consumable_fruit`（罐子）或 `meca_parts_consumable`（芯片）时，
+     房主在权威侧按同一套原版方向资格（`_cp_player_eligible`）给其他存活队友
+     各发一份，和箱子共享同逻辑；额外记录走 `dlc_pickups` 并带 host-cleaning
+     标记，保证客户端自己槽位也会应用远程奖励。开关
+     `ENABLE_SPECIAL_PICKUP_SHARE`（中文标签「直接拾取变异罐子/机械芯片全队共享（需全房一致）」），
+     默认开启。旧的 v0.3.16 及以前只实现了回合结束自动吸纳，波次中手动捡不共享。
 9. **联机伤害统计与本人属性**（复刻自 `local-QuietDamageMeter`「土豆战况」0.3.6，脚本已适配进 CoopPlus）
    - 房主统计全队伤害（波均 DPS / 本波 / 本局 / 暂停来源明细），通过
      `Brotato-CoopPlus` 的 `damage_state_v1` 路由同步给客机；客机只显示房主快照。
@@ -112,16 +119,16 @@
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
 `ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
 `ENABLE_CAMERA_ZOOM`、`ENABLE_FIXED_CAMERA_ZOOM`、`FIXED_CAMERA_ZOOM_SCALE`、`ENABLE_SELF_CAMERA_LOCK`、`ENABLE_SPECIAL_AUTO_COLLECT`、
-`ENABLE_DAMAGE_METER`、`ENABLE_PLAYER_ATTRIBUTES`、`COOP_TEAMMATE_HUD_MODE`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
+`ENABLE_DAMAGE_METER`、`ENABLE_PLAYER_ATTRIBUTES`、`COOP_TEAMMATE_HUD_MODE`、`ENABLE_SPECIAL_PICKUP_SHARE`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
 
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.16.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.17.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.16.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.17.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -175,7 +182,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.16.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.17.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

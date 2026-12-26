@@ -32,6 +32,10 @@ const EVOLUTION_FRUIT_IDS := {
 	"meca_consumable_fruit": true,
 	"mutant_consumable_fruit": true,
 }
+const SHARED_PICKUP_IDS := {
+	"mutation_consumable_fruit": true,
+	"meca_parts_consumable": true,
+}
 
 
 func clean_up_room() -> void:
@@ -46,6 +50,9 @@ func clean_up_room() -> void:
 # route and the vanilla pickup path does not always enforce the sign lock for a
 # remote drop, so validate here before forwarding to the online/vanilla handler.
 func on_consumable_picked_up(consumable, player_index: int) -> void:
+	var share_kind = ""
+	var share_data = null
+	var share_id = ""
 	if is_instance_valid(consumable) and not bool(consumable.get("already_picked_up")):
 		var data = consumable.get("consumable_data")
 		if _cp_is_evolution_fruit(data) and not _cp_evolution_fruit_allowed(data, player_index):
@@ -53,7 +60,110 @@ func on_consumable_picked_up(consumable, player_index: int) -> void:
 				print("[CoopPlus][EvolutionLock] blocked %s for P%d" % [str(data.my_id), player_index + 1])
 			consumable.set("already_picked_up", false)
 			return
+		if _cp_is_shared_pickup(data) and _cp_should_share_special() and not _cp_is_online_client():
+			share_kind = str(data.my_id)
+			share_data = data
+			if consumable.has_meta("bo_pickup"):
+				share_id = str(consumable.get_meta("bo_pickup"))
 	.on_consumable_picked_up(consumable, player_index)
+	if share_kind != "":
+		_cp_grant_shared_special(share_data, share_kind, share_id, player_index)
+
+
+func _cp_is_shared_pickup(data) -> bool:
+	if data == null:
+		return false
+	if "my_id" in data and SHARED_PICKUP_IDS.has(str(data.my_id)):
+		return true
+	if "my_id_hash" in data:
+		var h = int(data.my_id_hash)
+		return h == int(Keys.consumable_mutation_fruit_hash) or h == int(Keys.consumable_meca_parts_hash)
+	return false
+
+
+func _cp_should_share_special() -> bool:
+	if not CP_BO_SETTINGS.gate(self, "ENABLE_SPECIAL_PICKUP_SHARE"):
+		return false
+	if not RunData.is_coop_run or RunData.get_player_count() < 2:
+		return false
+	if _cp_is_online_session():
+		if has_method("_brotato_online_is_game_host"):
+			return bool(_brotato_online_is_game_host())
+		return false
+	return true
+
+
+func _cp_share_data_for_kind(kind: String):
+	var dlc = ItemService.get_dlc_data_by_id("primal_dread")
+	if dlc == null:
+		return null
+	if kind == "mutation_consumable_fruit":
+		return dlc.mutation_fruit
+	if kind == "meca_parts_consumable":
+		return dlc.meca_parts_consumable
+	return null
+
+
+func _cp_grant_shared_special(data, kind: String, id: String, picker_index: int) -> void:
+	if data == null:
+		data = _cp_share_data_for_kind(kind)
+	if data == null:
+		return
+	var shared = []
+	for idx in _cp_alive_players():
+		var target = int(idx)
+		if target == picker_index:
+			continue
+		if not _cp_player_eligible(data, target):
+			continue
+		var full_hp = _cp_player_full_hp(target)
+		if has_method("_bo_apply_remote_reward"):
+			call("_bo_apply_remote_reward", kind, target, full_hp)
+		if _cp_is_online_session() and id != "":
+			_cp_queue_pickup_record(id, kind, target, full_hp)
+		shared.append(str(target))
+	if shared.empty():
+		return
+	if _cp_is_online_session() and id != "" and has_method("_bo_flush"):
+		call("_bo_flush")
+	print("[CoopPlus][SpecialShare] %s picked by P%d -> extra [%s]" % [kind, picker_index + 1, ", ".join(shared)])
+
+
+# Host receives a special pickup recorded by a client (sender = picker's player
+# index). After the upstream handler accepts/applies it, mirror the same pickup
+# to every other eligible living player, exactly like the wave-end share.
+func bo_receive_pickups(msg: Dictionary, sender: int, peer: String) -> void:
+	var rows = []
+	var before = {}
+	var received = get("_bo_received")
+	if sender >= 0 and str(msg.get("action", "")) == "items" and typeof(msg.get("items", null)) == TYPE_ARRAY:
+		rows = msg.get("items")
+		for row in rows:
+			if typeof(row) == TYPE_ARRAY and row.size() == 5 and int(row[2]) == sender:
+				var key = str(int(row[2])) + ":" + str(row[0])
+				before[key] = typeof(received) == TYPE_DICTIONARY and received.has(key)
+	.bo_receive_pickups(msg, sender, peer)
+	if sender < 0 or rows.empty() or _cp_is_online_client():
+		return
+	received = get("_bo_received")
+	if typeof(received) != TYPE_DICTIONARY:
+		return
+	for row in rows:
+		if typeof(row) != TYPE_ARRAY or row.size() != 5:
+			continue
+		var picker = int(row[2])
+		if picker != sender:
+			continue
+		var key = str(picker) + ":" + str(row[0])
+		if before.get(key, false) or not received.has(key):
+			continue
+		var kind = str(row[1])
+		if not SHARED_PICKUP_IDS.has(kind):
+			continue
+		var data = _cp_share_data_for_kind(kind)
+		if data == null:
+			continue
+		_cp_grant_shared_special(data, kind, str(row[0]), picker)
 
 
 func _cp_is_evolution_fruit(data) -> bool:
