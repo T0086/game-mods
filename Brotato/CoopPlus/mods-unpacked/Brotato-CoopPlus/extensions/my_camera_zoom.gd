@@ -2,13 +2,16 @@ extends "res://global/my_camera.gd"
 
 # CoopPlus: camera distance control (local only).
 #
-# Vanilla MyCamera._adjust_zoom() picks a target zoom and lerps toward it, with a
-# hard MIN_ZOOM clamp. To keep the auto-follow/auto-fit behaviour and still let
-# the player go closer or farther, the user factor is applied around the zoom
-# state: before the parent adjusts, the displayed zoom is divided by the factor
-# (back to the vanilla base zoom); after it adjusts, the result is multiplied by
-# the factor again. The parent therefore always sees and smooths its own base
-# zoom, and the final zoom can also go below the vanilla MIN_ZOOM.
+# Normal mode: the user factor is applied around vanilla's auto zoom: before the
+# parent adjusts, the displayed zoom is divided by the factor; after it adjusts,
+# the result is multiplied by the factor again.
+#
+# Fixed mode (`ENABLE_FIXED_CAMERA_ZOOM`): camera height is HARD-LOCKED. Every
+# frame the zoom is forced to the locked value before and after vanilla camera
+# processing, and the parent's zoom adjustment is skipped. Teammates moving far
+# apart, dying, or the wave's target count changing can no longer alter zoom.
+# The value comes from the ModOptions slider `FIXED_CAMERA_ZOOM_SCALE`
+# (0.75x-1.75x, default 1.0x); mouse wheel / right stick still adjust it live.
 #
 # Controls: mouse wheel up / right stick up = closer (smaller zoom value),
 #           mouse wheel down / right stick down = farther (larger zoom value).
@@ -23,14 +26,17 @@ const STICK_AXIS_RIGHT_Y := 3
 const STICK_DEADZONE := 0.3
 const STICK_ZOOM_RATE := 1.2
 const ROOT_META_ZOOM := "coopplus_camera_zoom_factor"
+const SETTING_ZOOM_SCALE := "FIXED_CAMERA_ZOOM_SCALE"
 
 var _cp_zoom_factor := 1.0
 var _cp_factor_loaded := false
 var _cp_input_ready := false
+var _cp_setting_scale_seen := -1.0
 
 
 func _process(delta: float) -> void:
 	_cp_load_factor()
+	_cp_sync_setting_scale()
 	if not _cp_input_ready:
 		# Vanilla MyCamera has no _ready(); enable unhandled input lazily so we
 		# never override its lifecycle methods.
@@ -41,8 +47,34 @@ func _process(delta: float) -> void:
 	._process(delta)
 
 
+func _physics_process(delta: float) -> void:
+	_cp_load_factor()
+	_cp_sync_setting_scale()
+	if _cp_fixed_lock_enabled():
+		_cp_apply_fixed_zoom()
+		._physics_process(delta)
+		_cp_apply_fixed_zoom()
+	else:
+		._physics_process(delta)
+
+
+func _process_internal(delta: float) -> void:
+	_cp_load_factor()
+	_cp_sync_setting_scale()
+	if _cp_fixed_lock_enabled():
+		_cp_apply_fixed_zoom()
+		._process_internal(delta)
+		_cp_apply_fixed_zoom()
+	else:
+		._process_internal(delta)
+
+
 func _adjust_zoom(alive_targets: Array, delta: float) -> void:
 	_cp_load_factor()
+	_cp_sync_setting_scale()
+	if _cp_fixed_lock_enabled():
+		_cp_apply_fixed_zoom()
+		return
 	if not BO_SETTINGS.gate(self, "ENABLE_CAMERA_ZOOM"):
 		._adjust_zoom(alive_targets, delta)
 		return
@@ -59,10 +91,9 @@ func _adjust_zoom(alive_targets: Array, delta: float) -> void:
 
 
 func _get_zoom_for_bounds(bounds: Rect2) -> float:
-	# Fixed camera size: always give the auto-zoom the same target (base 1.0),
-	# so players spreading apart no longer pulls the camera out. The user zoom
-	# factor (wheel/right stick) still multiplies this in _adjust_zoom().
-	if BO_SETTINGS.gate(self, "ENABLE_FIXED_CAMERA_ZOOM"):
+	# Belt-and-suspenders: any parent zoom derivation still sees a constant
+	# target while fixed mode is on (the hard lock itself is in _apply_fixed_zoom).
+	if _cp_fixed_lock_enabled():
 		return 1.0
 	return ._get_zoom_for_bounds(bounds)
 
@@ -79,6 +110,37 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _cp_zoom_enabled() -> bool:
 	return BO_SETTINGS.gate(self, "ENABLE_CAMERA_ZOOM")
+
+
+func _cp_fixed_lock_enabled() -> bool:
+	return BO_SETTINGS.gate(self, "ENABLE_FIXED_CAMERA_ZOOM")
+
+
+func _cp_apply_fixed_zoom() -> void:
+	var target = clamp(_cp_zoom_factor, ZOOM_FACTOR_MIN, ZOOM_FACTOR_MAX)
+	zoom = Vector2(target, target)
+
+
+func _cp_setting_zoom_scale() -> float:
+	var service = get_node_or_null("/root/CoopPlusSettings")
+	if service != null and service.has_method("get_value"):
+		var raw = service.get_value(SETTING_ZOOM_SCALE)
+		if raw != null:
+			return clamp(float(raw), ZOOM_FACTOR_MIN, ZOOM_FACTOR_MAX)
+	return 1.0
+
+
+func _cp_sync_setting_scale() -> void:
+	var setting = _cp_setting_zoom_scale()
+	if _cp_setting_scale_seen < 0.0:
+		_cp_setting_scale_seen = setting
+		return
+	if abs(setting - _cp_setting_scale_seen) < 0.0001:
+		return
+	_cp_setting_scale_seen = setting
+	_cp_zoom_factor = setting
+	if is_inside_tree() and get_tree().root != null:
+		get_tree().root.set_meta(ROOT_META_ZOOM, _cp_zoom_factor)
 
 
 func _cp_zoom_active() -> bool:
@@ -101,6 +163,8 @@ func _cp_load_factor() -> void:
 	var root = get_tree().root
 	if root != null and root.has_meta(ROOT_META_ZOOM):
 		_cp_zoom_factor = clamp(float(root.get_meta(ROOT_META_ZOOM)), ZOOM_FACTOR_MIN, ZOOM_FACTOR_MAX)
+	else:
+		_cp_zoom_factor = _cp_setting_zoom_scale()
 
 
 func _cp_nudge_zoom(amount: float) -> void:
