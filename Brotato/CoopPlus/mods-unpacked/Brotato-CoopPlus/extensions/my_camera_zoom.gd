@@ -100,28 +100,27 @@ func _get_zoom_for_bounds(bounds: Rect2) -> float:
 
 
 func _get_alive_targets():
-	# Lock camera follow to our own character: teammates moving or dying no
-	# longer drag/recenter the camera. If our own character is dead/missing,
-	# fall back to vanilla targets (spectating).
+	# Lock camera follow to this machine's own character(s): remote teammates
+	# moving or dying no longer drag/recenter the camera. In online play each
+	# machine owns one slot (host P0, client slots 1/2/3); local co-op can own
+	# several. If none of the local characters is alive/found, fall back to
+	# vanilla targets (spectating).
 	if BO_SETTINGS.gate(self, SELF_LOCK_SETTING):
-		var self_target = _cp_self_target()
-		if self_target != null and _cp_target_alive(self_target):
-			return [self_target]
+		var targets = get("targets")
+		if typeof(targets) == TYPE_ARRAY:
+			var local_indices = _cp_local_player_indices()
+			var own_targets := []
+			for candidate in targets:
+				if not is_instance_valid(candidate):
+					continue
+				if not _cp_target_alive(candidate):
+					continue
+				var raw = candidate.get("player_index")
+				if raw != null and local_indices.has(int(raw)):
+					own_targets.append(candidate)
+			if not own_targets.empty():
+				return own_targets
 	return ._get_alive_targets()
-
-
-func _cp_self_target():
-	var targets = get("targets")
-	if typeof(targets) != TYPE_ARRAY:
-		return null
-	var local_index = _cp_local_player_index()
-	for candidate in targets:
-		if not is_instance_valid(candidate):
-			continue
-		var raw = candidate.get("player_index")
-		if raw != null and int(raw) == local_index:
-			return candidate
-	return null
 
 
 func _cp_target_alive(target) -> bool:
@@ -130,9 +129,10 @@ func _cp_target_alive(target) -> bool:
 	return target.get("dead") == null or not bool(target.get("dead"))
 
 
-# First local player index: online host P0 / client's mirrored slot; local /
-# solo falls back to 0.
-func _cp_local_player_index() -> int:
+# All local player indices for this machine: online host P0 / each client's
+# mirrored slot (1/2/3), or several for local co-op. Falls back to [0] in solo.
+func _cp_local_player_indices() -> Array:
+	var out := []
 	var tree = get_tree()
 	if tree != null:
 		for node in tree.get_nodes_in_group("brotato_online_api"):
@@ -140,10 +140,15 @@ func _cp_local_player_index() -> int:
 				continue
 			if node.has_method("is_online") and bool(node.is_online()) and node.has_method("get_local_player_indices"):
 				var raw = node.get_local_player_indices()
-				if typeof(raw) == TYPE_ARRAY and not raw.empty():
-					return int(raw[0])
+				if typeof(raw) == TYPE_ARRAY:
+					for value in raw:
+						var idx = int(value)
+						if idx >= 0 and not out.has(idx):
+							out.append(idx)
 			break
-	return 0
+	if out.empty():
+		out.append(0)
+	return out
 
 
 func _unhandled_input(event: InputEvent) -> void:
