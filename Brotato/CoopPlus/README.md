@@ -67,20 +67,34 @@
    - **不处理**机械/变异进化果实（`meca_consumable_fruit` / `mutant_consumable_fruit`，
      即加减 `stat_evolution` 的那种）：不自动吸，保持原版走上去捡。
    - 默认开启，可在 ModOptions 的 `ENABLE_SPECIAL_AUTO_COLLECT` 关掉。
+9. **联机伤害统计与本人属性**（复刻自 `local-QuietDamageMeter`「土豆战况」0.3.6，脚本已适配进 CoopPlus）
+   - 房主统计全队伤害（波均 DPS / 本波 / 本局 / 暂停来源明细），通过
+     `Brotato-CoopPlus` 的 `damage_state_v1` 路由同步给客机；客机只显示房主快照。
+   - **本人属性面板**：按本机槽位读取实时属性图标与数值；本地多玩家显示各自属性。
+     开关 `ENABLE_PLAYER_ATTRIBUTES`（中文标签「本人属性面板（仅本机）」），默认开启。
+   - **伤害测算面板**：战斗中显示全队伤害表，暂停时可看来源明细；商店自动隐藏。
+     开关 `ENABLE_DAMAGE_METER`（中文标签「伤害测算面板（仅本机，可拖动）」），默认开启。
+     面板可用**鼠标左键拖动**，位置保存到 `user://coop_plus/damage_meter.json`，下次启动记住。
+   - 独立版 `QuietDamageMeter` 与 CoopPlus 同时开会重复显示，启用 CoopPlus 后应停用它。
+10. **队友标记遮挡修复**
+   - 玩家头顶的 P1/P2… 定位徽标画在 CanvasLayer 60；战后升级/属性选择、
+     物品箱、结算、暂停、商店等面板在默认 CanvasLayer 上，之前会被徽标「穿透」。
+     现在 `player_marker_overlay.gd` 只要检测到这些面板可见，或联机阶段不是
+     `battle`，就隐藏标记并清空画布。
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
 `ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
 `ENABLE_CAMERA_ZOOM`、`ENABLE_FIXED_CAMERA_ZOOM`、`FIXED_CAMERA_ZOOM_SCALE`、`ENABLE_SELF_CAMERA_LOCK`、`ENABLE_SPECIAL_AUTO_COLLECT`、
-`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
+`ENABLE_DAMAGE_METER`、`ENABLE_PLAYER_ATTRIBUTES`、`ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
 
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.9.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.10.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.9.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.10.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -114,6 +128,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibr
 - 固定视角大小：ModOptions 打开 `ENABLE_FIXED_CAMERA_ZOOM`（中文标签「固定视角大小（仅本机）」），硬锁镜头高度；同一页面的「固定视角缩放比例（仅本机）」滑块 (`FIXED_CAMERA_ZOOM_SCALE`) 调 0.75x–1.75x 默认缩放。
 - 锁定镜头到自己角色：单独开关 `ENABLE_SELF_CAMERA_LOCK`（中文标签「锁定镜头到自己角色（仅本机）」），按本机 local indices 过滤，支持多副机各锁自己的槽位、本地多玩家只跟本机玩家；远程队友移动/死亡不会拖动镜头。
 - 回合结束自动吸纳：默认开启；在 `clean_up_room()` 清理前只处理剩余的变异罐子和机械芯片，按原版拾取资格给每个符合资格的存活玩家各一份（同方向都加、不同方向只给对应方向，未定/双修按原版规则判定）；进化果实不自动吸。开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳变异罐子与机械芯片（需全房一致）」）。
+- 伤害测算面板 / 本人属性面板：ModOptions 同页开关 `ENABLE_DAMAGE_METER` / `ENABLE_PLAYER_ATTRIBUTES`；伤害面板用鼠标左键按住拖动，松手保存位置。
 
 ## 目录 / 构建
 
@@ -126,13 +141,14 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   extensions/coop_shop.gd         推荐/赠送连线 + 鼠标路由 + 空槽位焦点链
   extensions/my_camera_zoom.gd    鼠标滚轮/右摇杆调节视角远近
   extensions/main_auto_pickup.gd  波末自动吸纳变异罐子、机械芯片（clean_up_room 前）
+  scripts/damage/                 复刻土豆战况：tracker / ledger / overlay / attributes（带开关与拖动记忆）
   extensions/run_data.gd          赠送/推荐的状态与房主校验
   extensions/{session_manager,menu_sync_manager,battle_replica_manager}.gd  上游热修复
   global/send_it_service.gd       赠送/推荐的网络协议
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.9.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.10.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

@@ -1,8 +1,8 @@
 {
     "name": "CoopPlus",
     "namespace": "Brotato",
-    "version_number": "0.3.9",
-    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近、固定视角大小开关+默认缩放比例滑块+锁定镜头到自己角色开关（仅本机，支持多副机/本地多玩家）、回合结束自动吸纳变异罐子与机械芯片开关（按原版拾取资格每人一份，同方向都加、不同方向各拿自己的；不含 evolution 果实）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
+    "version_number": "0.3.10",
+    "description": "Brotato 联机增强（基于 Potato-BetterOnline 0.4.8 源码改）：修复手柄无法选到武器「机械化」按钮；修复商店买到物品出现空槽后手柄方向键下不去；商店商品可推荐给队友由对方付钱购买；库存道具/武器可赠送给队友并同步；捡到箱子（普通/传奇物品箱）全队共享；新增鼠标滚轮/手柄右摇杆调节视角远近、固定视角大小开关+默认缩放比例滑块+锁定镜头到自己角色开关（仅本机，支持多副机/本地多玩家）、伤害测算面板（可开关可拖动记忆位置）与本人属性面板开关（复刻土豆战况）、回合结束自动吸纳变异罐子与机械芯片开关（按原版拾取资格每人一份，同方向都加、不同方向各拿自己的；不含 evolution 果实）；保留全场景鼠标、材料回收同步、队友定位、二阶属性修复与上游热修复。需与 six666-BrotatoOnline 一起使用，并停用 Potato-BetterOnline。",
     "website_url": "",
     "dependencies": [
         "six666-BrotatoOnline"
@@ -86,6 +86,16 @@
                         "type": "boolean",
                         "default": false,
                         "tooltip": "锁定镜头到自己角色：镜头只跟随本机的角色（多副机各跟自己的槽位；本地多玩家只跟本机几名玩家），远程队友移动、死亡不再拖动或重新居中镜头；本机角色都死亡时回退原版观战视角。可与固定视角大小同时开启。仅本机生效。"
+                    },
+                    "ENABLE_DAMAGE_METER": {
+                        "type": "boolean",
+                        "default": true,
+                        "tooltip": "伤害测算面板（复刻自土豆战况 QuietDamageMeter）：显示全队波均 DPS、本波、本局伤害与暂停明细；面板可用鼠标左键拖动，位置记住在 user://coop_plus/damage_meter.json。仅本机显示。"
+                    },
+                    "ENABLE_PLAYER_ATTRIBUTES": {
+                        "type": "boolean",
+                        "default": true,
+                        "tooltip": "本人属性面板（复刻自土豆战况）：显示本机玩家实时属性图标与数值；联机按本机槽位，本地多玩家显示各自属性。仅本机显示。"
                     },
                     "ENABLE_SPECIAL_AUTO_COLLECT": {
                         "type": "boolean",

@@ -11,6 +11,21 @@ const TOGGLE_KEY = KEY_F7
 const API_GROUP = "brotato_online_api"
 const LOCATOR_PATH = "/root/ModLoader/six666-BrotatoOnline/BrotatoOnlineRuntimeLocator"
 
+# Full-screen / selection panels that must cover the markers. The marker canvas
+# is on layer 60 so it can sit above the game world, but vanilla upgrade /
+# item-box / end-run / shop panels live on the default CanvasLayer below it --
+# without this check they would be drawn over the selection UI.
+const BLOCKING_UI_PATHS = [
+        "UI/UpgradesUI",
+        "UI/CoopUpgradesUI",
+        "UI/ItemBoxUI",
+        "UI/RetryWave",
+        "UI/EndRunUI",
+        "UI/EndRun",
+        "UI/PauseMenu",
+        "UI/Shop",
+]
+
 # CoopService 不可用时的兜底配色（P1~P4）
 const FALLBACK_COLORS = [
         Color("4da6ff"),
@@ -324,7 +339,27 @@ func _get_battle_scene() -> Node:
 
 
 func _is_in_battle_scene() -> bool:
-        return _get_battle_scene() != null
+        var scene = _get_battle_scene()
+        if scene == null:
+                return false
+        # Post-wave upgrade / item-box / end-run / pause / shop panels are on
+        # the default canvas layer; layer 60 markers would otherwise render on
+        # top of them ("P1/P2 穿刺选择面板").
+        for ui_path in BLOCKING_UI_PATHS:
+                var panel = scene.get_node_or_null(ui_path)
+                if panel is CanvasItem and panel.is_visible_in_tree():
+                        return false
+        var api = _api
+        if not _is_live(api):
+                var tree = get_tree()
+                if tree != null:
+                        var candidates = tree.get_nodes_in_group(API_GROUP)
+                        if not candidates.empty():
+                                api = candidates[0]
+        if _is_live(api) and api.has_method("is_online") and bool(api.is_online()) and api.has_method("get_phase"):
+                if str(api.get_phase()) != "battle":
+                        return false
+        return true
 
 
 func _get_view_size() -> Vector2:
