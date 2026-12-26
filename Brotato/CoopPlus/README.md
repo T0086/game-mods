@@ -80,8 +80,12 @@ ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\coopplus.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.9.zip
 ```
+
+zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
+升级前先删掉该目录里旧的 `coopplus*.zip` / `Brotato-CoopPlus-v*.zip`，只保留一个版本
+（`install.ps1` 会自动清理旧包）。
 
 然后停用 BetterOnline：把
 
