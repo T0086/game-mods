@@ -46,6 +46,7 @@ const SETTINGS_LABELS = {
         "ENABLE_CAMERA_ZOOM": ["Camera zoom (this PC)", "视角远近调节（仅本机）"],
         "ENABLE_FIXED_CAMERA_ZOOM": ["Fixed camera size (this PC)", "固定视角大小（仅本机）"],
         "FIXED_CAMERA_ZOOM_SCALE": ["Fixed camera zoom scale (this PC)", "固定视角缩放比例（仅本机）"],
+        "ENABLE_SELF_CAMERA_LOCK": ["Lock camera to own character (this PC)", "锁定镜头到自己角色（仅本机）"],
         "ENABLE_SPECIAL_AUTO_COLLECT": ["Auto pickup mutation jars & meca parts (all players)", "回合结束自动吸纳变异罐子与机械芯片（需全房一致）"],
         "ENABLE_LINKED_STATS_FIX": ["Stat link fix (all players)", "二阶属性修复（需全房一致）"],
         "ENABLE_UPSTREAM_HOTFIXES": ["Upstream hotfixes (all players)", "上游联机热修复（需全房一致）"],

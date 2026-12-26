@@ -27,6 +27,7 @@ const STICK_DEADZONE := 0.3
 const STICK_ZOOM_RATE := 1.2
 const ROOT_META_ZOOM := "coopplus_camera_zoom_factor"
 const SETTING_ZOOM_SCALE := "FIXED_CAMERA_ZOOM_SCALE"
+const SELF_LOCK_SETTING := "ENABLE_SELF_CAMERA_LOCK"
 
 var _cp_zoom_factor := 1.0
 var _cp_factor_loaded := false
@@ -96,6 +97,53 @@ func _get_zoom_for_bounds(bounds: Rect2) -> float:
 	if _cp_fixed_lock_enabled():
 		return 1.0
 	return ._get_zoom_for_bounds(bounds)
+
+
+func _get_alive_targets():
+	# Lock camera follow to our own character: teammates moving or dying no
+	# longer drag/recenter the camera. If our own character is dead/missing,
+	# fall back to vanilla targets (spectating).
+	if BO_SETTINGS.gate(self, SELF_LOCK_SETTING):
+		var self_target = _cp_self_target()
+		if self_target != null and _cp_target_alive(self_target):
+			return [self_target]
+	return ._get_alive_targets()
+
+
+func _cp_self_target():
+	var targets = get("targets")
+	if typeof(targets) != TYPE_ARRAY:
+		return null
+	var local_index = _cp_local_player_index()
+	for candidate in targets:
+		if not is_instance_valid(candidate):
+			continue
+		var raw = candidate.get("player_index")
+		if raw != null and int(raw) == local_index:
+			return candidate
+	return null
+
+
+func _cp_target_alive(target) -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	return target.get("dead") == null or not bool(target.get("dead"))
+
+
+# First local player index: online host P0 / client's mirrored slot; local /
+# solo falls back to 0.
+func _cp_local_player_index() -> int:
+	var tree = get_tree()
+	if tree != null:
+		for node in tree.get_nodes_in_group("brotato_online_api"):
+			if node == null:
+				continue
+			if node.has_method("is_online") and bool(node.is_online()) and node.has_method("get_local_player_indices"):
+				var raw = node.get_local_player_indices()
+				if typeof(raw) == TYPE_ARRAY and not raw.empty():
+					return int(raw[0])
+			break
+	return 0
 
 
 func _unhandled_input(event: InputEvent) -> void:

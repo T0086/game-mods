@@ -45,6 +45,10 @@
      (`FIXED_CAMERA_ZOOM_SCALE`，`0.75x`–`1.75x`，步长 `0.05`，默认 `1.0x`)；
      调整后立即生效，鼠标滚轮/右摇杆仍可现场临时调整（不写回设置默认值）。
    - 默认关闭（保持原版自动缩放）；设置保存到 `user://coop_plus/settings.json`。
+   - **锁定镜头到自己角色**：单独开关 `ENABLE_SELF_CAMERA_LOCK`（中文标签
+     「锁定镜头到自己角色（仅本机）」）。开启后 `_get_alive_targets()` 只返回本机
+     玩家自己的角色，镜头只跟随自己；队友移动、死亡不再拖动或重新居中镜头。
+     自己死亡/找不到目标时回退原版观战视角。可与固定视角大小同时开。
 8. **回合结束自动吸纳变异罐子与机械芯片**
    - 在 `clean_up_room()` 开头、原版清理房间之前处理地上剩下的 **变异罐子**
      （`mutation_consumable_fruit`）和 **机械芯片**（`meca_parts_consumable`）。
@@ -64,13 +68,13 @@
 
 ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_RECOVERY_SYNC`、
 `ENABLE_CRATE_FOR_ALL`、`ENABLE_PLAYER_MARKERS`、`ENABLE_MOUSE_CONTROL`、
-`ENABLE_CAMERA_ZOOM`、`ENABLE_FIXED_CAMERA_ZOOM`、`FIXED_CAMERA_ZOOM_SCALE`、`ENABLE_SPECIAL_AUTO_COLLECT`、
+`ENABLE_CAMERA_ZOOM`、`ENABLE_FIXED_CAMERA_ZOOM`、`FIXED_CAMERA_ZOOM_SCALE`、`ENABLE_SELF_CAMERA_LOCK`、`ENABLE_SPECIAL_AUTO_COLLECT`、
 `ENABLE_LINKED_STATS_FIX`、`ENABLE_UPSTREAM_HOTFIXES`、`VERBOSE_LOG`。
 
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.7.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.8.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
@@ -102,6 +106,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -BrotatoDir "E:\SteamLibr
 - 机械化：聚焦自己的武器，弹窗焦点链包含「机械化（-1）」按钮。
 - 视角远近：战斗中鼠标滚轮上下，或手柄右摇杆上下；向上更近、向下更远（`0.75x`–`1.75x`）。
 - 固定视角大小：ModOptions 打开 `ENABLE_FIXED_CAMERA_ZOOM`（中文标签「固定视角大小（仅本机）」），硬锁镜头高度；同一页面的「固定视角缩放比例（仅本机）」滑块 (`FIXED_CAMERA_ZOOM_SCALE`) 调 0.75x–1.75x 默认缩放。
+- 锁定镜头到自己角色：单独开关 `ENABLE_SELF_CAMERA_LOCK`（中文标签「锁定镜头到自己角色（仅本机）」），镜头只跟你自己的角色，队友移动/死亡不会拖动镜头。
 - 回合结束自动吸纳：默认开启；在 `clean_up_room()` 清理前只处理剩余的变异罐子和机械芯片，按原版拾取资格给每个符合资格的存活玩家各一份（同方向都加、不同方向只给对应方向，未定/双修按原版规则判定）；进化果实不自动吸。开关为 `ENABLE_SPECIAL_AUTO_COLLECT`（中文标签「回合结束自动吸纳变异罐子与机械芯片（需全房一致）」）。
 
 ## 目录 / 构建
@@ -121,7 +126,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.7.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.8.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 
