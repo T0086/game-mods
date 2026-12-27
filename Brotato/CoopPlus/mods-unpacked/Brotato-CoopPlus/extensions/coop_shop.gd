@@ -457,13 +457,22 @@ func _resolve_last_online_shop_target(menu_sync, player_index: int):
         return null
     return menu_sync._get_control_for_shop_target(self, player_index, target_key)
 
-func _any_local_item_popup_visible() -> bool:
+# 商店里只要聚焦某件物品，物品说明卡（ItemPopup）就会显示；这张说明卡不能
+# 当成模态窗口，否则鼠标从说明卡移到商店时会被拦住，点不到任何商品。
+# 只有「点击库存物品后进入的弹窗」才是真正的模态：此时 _focused 为 true 且
+# _is_inventory_element 为 true（例如合成武器/丢弃/赠送时的弹窗）。
+func _has_focused_local_item_popup() -> bool:
     if not has_method("_get_item_popup"):
         return false
     for player_index in _shop_focus_guard_player_indices():
         var popup = _get_item_popup(int(player_index))
-        if _is_live_mouse_ref(popup) and popup is Control and popup.is_visible_in_tree():
-            return true
+        if not _is_live_mouse_ref(popup) or not (popup is Control) or not popup.is_visible_in_tree():
+            continue
+        if not ("_focused" in popup and bool(popup.get("_focused"))):
+            continue
+        if "_is_inventory_element" in popup and not bool(popup.get("_is_inventory_element")):
+            continue
+        return true
     return false
 
 
@@ -627,10 +636,10 @@ func _on_local_shop_gui_input(event: InputEvent, control: Control, player_index:
 func _poll_shop_mouse_fallback() -> void:
     _sync_shop_focus_modes()
     var hovered = _find_wired_shop_control_at_mouse()
-    # A visible detail/combine popup is modal for the mouse router: do not let
-    # the polling fallback hover/activate the shop or inventory controls behind
-    # it (clicks are meant for the popup's own buttons).
-    if hovered != null and _any_local_item_popup_visible():
+    # Only a *focused* inventory popup (clicked item, e.g. combine/discard) is
+    # modal for the mouse router. The ordinary hover description card is shown
+    # for shop cards too; treating it as modal made every shop item unclickable.
+    if hovered != null and _has_focused_local_item_popup():
         var hovered_control = hovered.get("control", null)
         if not _is_control_in_any_local_item_popup(hovered_control):
             hovered = null
