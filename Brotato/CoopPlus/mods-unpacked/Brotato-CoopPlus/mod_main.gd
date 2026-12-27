@@ -199,6 +199,7 @@ func _install_translations() -> void:
         en.add_message("SEND_IT_NOT_OWNER", "You do not control that player")
         en.add_message("SEND_IT_NETWORK_ERROR", "Network error")
         en.add_message("SEND_IT_DISABLED", "Disabled in CoopPlus settings")
+        en.add_message("SHOP_SWITCH_HINT", "X / C switch shop / stats")
         for settings_key in SETTINGS_LABELS:
                 en.add_message(settings_key, SETTINGS_LABELS[settings_key][0])
         translation_server.add_translation(en)
@@ -254,6 +255,7 @@ func _install_translations() -> void:
         zh.add_message("SEND_IT_NOT_OWNER", "你无法控制该玩家")
         zh.add_message("SEND_IT_NETWORK_ERROR", "网络错误")
         zh.add_message("SEND_IT_DISABLED", "已在 CoopPlus 设置中关闭")
+        zh.add_message("SHOP_SWITCH_HINT", "X / C 切换商店与属性")
         for settings_key in SETTINGS_LABELS:
                 zh.add_message(settings_key, SETTINGS_LABELS[settings_key][1])
         translation_server.add_translation(zh)

@@ -15,6 +15,10 @@ const BO03_SHOP_EMPTY_SLOT_META := "better_online_empty_slot_focus_guard"
 # dialog button also activates the shop card behind it.
 const BO03_MODAL_META := "bo_better_online_modal_open"
 const BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
+# 键鼠商店翻页：X = 往左（回商店/上一页），C = 往右（看属性/下一页）。
+# 与手柄 LB/RB（ltrigger/rtrigger）等价，调用同一个 Carousel 翻页方法。
+const SHOP_PREV_KEY := KEY_X
+const SHOP_NEXT_KEY := KEY_C
 
 var _mouse_shop_api = null
 var _mouse_shop_player_indices := []
@@ -37,6 +41,16 @@ var _endless_focus_key_by_player := {}
 
 
 func _input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed and not event.echo:
+        var key = event.scancode
+        if key != SHOP_PREV_KEY and key != SHOP_NEXT_KEY:
+            key = event.physical_scancode
+        if key == SHOP_PREV_KEY or key == SHOP_NEXT_KEY:
+            if _bo_modal_is_open() or _has_focused_local_item_popup():
+                return
+            if _switch_shop_carousel(-1 if key == SHOP_PREV_KEY else 1):
+                get_viewport().set_input_as_handled()
+            return
     if not (event is InputEventMouseButton) or not event.pressed:
         return
     if event.button_index != BUTTON_WHEEL_UP and event.button_index != BUTTON_WHEEL_DOWN:
@@ -76,6 +90,35 @@ func _ready() -> void:
     set_process(true)
     set_process_input(true)
     call_deferred("_refresh_online_mouse_controls", true)
+
+
+func _switch_shop_carousel(direction: int) -> bool:
+    if not is_inside_tree():
+        return false
+    if has_node("Content"):
+        var content = get_node("Content")
+        if content is CanvasItem and not content.visible:
+            return false
+    var switched := false
+    for player_index in _shop_focus_guard_player_indices():
+        if not has_method("_get_coop_player_container"):
+            continue
+        var player_container = _get_coop_player_container(int(player_index))
+        if not _is_live_mouse_ref(player_container):
+            continue
+        var carousel = player_container.get_node_or_null("MarginContainer/Carousel")
+        if not _is_live_mouse_ref(carousel):
+            continue
+        var method_name = "_on_ArrowRight_pressed" if direction > 0 else "_on_ArrowLeft_pressed"
+        if carousel.has_method(method_name):
+            carousel.call(method_name)
+        else:
+            var arrow_name = "ArrowRight" if direction > 0 else "ArrowLeft"
+            var arrow = player_container.find_node(arrow_name, true, false)
+            if arrow is BaseButton and not arrow.disabled and arrow.is_visible_in_tree():
+                arrow.emit_signal("pressed")
+        switched = true
+    return switched
 
 func _process(delta: float) -> void:
     # Gamepad焦点链和空槽位守卫不依赖鼠标开关，必须在下面的鼠标门禁之前跑；
@@ -171,8 +214,11 @@ func _wire_local_player_mouse_controls(player_index: int) -> void:
 
     var player_container = _get_coop_player_container(player_index) if has_method("_get_coop_player_container") else null
     if _is_live_mouse_ref(player_container):
-        for optional_path in ["%ArrowLeft", "%ArrowRight", "%EndlessButton"]:
-            _append_mouse_button(player_container.get_node_or_null(optional_path), controls)
+        for optional_name in ["ArrowLeft", "ArrowRight", "EndlessButton"]:
+            var optional = player_container.get_node_or_null("%" + optional_name)
+            if optional == null:
+                optional = player_container.find_node(optional_name, true, false)
+            _append_mouse_button(optional, controls)
 
     for control in controls:
         _wire_mouse_button(control, player_index)
@@ -511,6 +557,7 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
     var player_container = _get_coop_player_container(player_index)
     if not _is_live_mouse_ref(player_container):
         return
+    _ensure_shop_key_hint(player_container)
     var endless = player_container.get_node_or_null("%EndlessButton")
     if endless == null:
         endless = player_container.find_node("EndlessButton", true, false)
@@ -570,6 +617,36 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
         for element in bottom_elements:
             if _is_inventory_focus_target(element):
                 element.focus_neighbour_bottom = element.get_path_to(bottom_target)
+
+
+func _ensure_shop_key_hint(player_container) -> void:
+    if not _is_live_mouse_ref(player_container):
+        return
+    if player_container.find_node("CoopPlusShopKeyHint", true, false) != null:
+        return
+    var toggle = player_container.find_node("TogglePopupHint", true, false)
+    if toggle == null or toggle.get_parent() == null:
+        return
+    var parent = toggle.get_parent()
+    var label = Label.new()
+    label.name = "CoopPlusShopKeyHint"
+    label.text = tr("SHOP_SWITCH_HINT")
+    label.align = Label.ALIGN_CENTER
+    label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    label.rect_min_size = Vector2(0, 26)
+    label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var font = null
+    var toggle_label = toggle.find_node("Label2", true, false)
+    if toggle_label != null:
+        font = toggle_label.get_font("font")
+    if font == null:
+        var font_path = "res://resources/fonts/actual/base/font_22.tres"
+        if ResourceLoader.exists(font_path):
+            font = load(font_path)
+    if font != null:
+        label.add_font_override("font", font)
+    label.add_color_override("font_color", Color(0.83, 0.89, 0.96, 0.95))
+    parent.add_child(label)
 
 
 func _is_control_in_local_item_popup(control, player_index: int) -> bool:
