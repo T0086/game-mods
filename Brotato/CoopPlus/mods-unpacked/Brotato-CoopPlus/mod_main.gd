@@ -82,6 +82,7 @@ func _ready() -> void:
         _install_node("CoopPlusPauseRouter", "ui/online_pause_router.gd")
         _install_player_marker_overlay()
         _install_node("CoopPlusDamageMeter", "scripts/damage/tracker.gd")
+        _install_node("CoopPlusMenuNavHelper", "ui/coop_menu_nav_helper.gd")
         _install_node("CoopPlusModal", "ui/bo_modal.gd")
         _install_node("CoopPlusOfferDialog", "ui/send_it_offer_dialog.gd")
         _install_node("CoopPlusOfferPicker", "ui/send_it_offer_picker.gd")

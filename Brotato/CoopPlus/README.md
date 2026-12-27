@@ -127,11 +127,11 @@ ModOptions 开关：`ENABLE_ITEM_GIFT`、`ENABLE_SHOP_OFFER`、`ENABLE_MATERIAL_
 ## 安装
 
 ModLoader 在工坊模式下只读 Steam 已订阅 mod 目录里的 zip，放在 `Brotato/mods`
-或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.18.zip`
+或新建的工坊目录都不会被加载。把 release 附件 `Brotato-CoopPlus-v0.3.19.zip`
 放进任意一个已订阅工坊 mod 的目录即可，推荐放进联机本体目录：
 
 ```
-<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.18.zip
+<SteamLibrary>\steamapps\workshop\content\1942280\3741034628\Brotato-CoopPlus-v0.3.19.zip
 ```
 
 zip 文件名带版本号便于查看；ModLoader 按 zip 内 manifest 的 mod id 识别，文件名可以改。
@@ -185,7 +185,7 @@ mods-unpacked/Brotato-CoopPlus/   mod 本体（ModLoader 的 mods-unpacked 结�
   global/bo_settings.gd           设置持久化
   ui/                             弹窗、toast、鼠标层
   translations/                   原文翻译文本
-build.py                          打包成 dist/Brotato-CoopPlus-v0.3.18.zip
+build.py                          打包成 dist/Brotato-CoopPlus-v0.3.19.zip
 install.ps1                       安装到本机/朋友的工坊目录
 ```
 

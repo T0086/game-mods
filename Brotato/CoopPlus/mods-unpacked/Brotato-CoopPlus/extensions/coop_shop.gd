@@ -33,6 +33,38 @@ var _send_it_service = null
 var _shop_item_focus_key_by_player := {}
 # Reused between frames so the occlusion scan does not allocate per candidate.
 var _occlusion_scratch := []
+var _endless_focus_key_by_player := {}
+
+
+func _input(event: InputEvent) -> void:
+    if not (event is InputEventMouseButton) or not event.pressed:
+        return
+    if event.button_index != BUTTON_WHEEL_UP and event.button_index != BUTTON_WHEEL_DOWN:
+        return
+    if not BO_SETTINGS.gate(self, "ENABLE_MOUSE_CONTROL") or _bo_modal_is_open():
+        return
+    var mouse_pos = get_viewport().get_mouse_position()
+    if _is_mouse_over_any_local_item_popup(mouse_pos):
+        return
+    var direction = -1 if event.button_index == BUTTON_WHEEL_UP else 1
+    for player_index in _shop_focus_guard_player_indices():
+        if has_method("_get_gear_container"):
+            var gear = _get_gear_container(int(player_index))
+            if not _is_live_mouse_ref(gear):
+                continue
+            for property_name in ["weapons_container", "items_container"]:
+                var inventory = gear.get(property_name) if property_name in gear else null
+                if not _is_live_mouse_ref(inventory):
+                    continue
+                var scroll = inventory.get_node_or_null("ScrollSizeContainer/ScrollContainer")
+                if not _is_live_mouse_ref(scroll) or not scroll.is_visible_in_tree():
+                    continue
+                if not scroll.get_global_rect().has_point(mouse_pos):
+                    continue
+                var step = max(48.0, scroll.rect_size.y * 0.25)
+                scroll.scroll_vertical += int(step) * direction
+                get_viewport().set_input_as_handled()
+                return
 
 func _ready() -> void:
     call_deferred("_send_it_wire")
@@ -223,6 +255,7 @@ func _apply_empty_slot_focus_guard() -> void:
                     button.focus_mode = Control.FOCUS_NONE
                     button.set_meta(BO03_SHOP_EMPTY_SLOT_META, true)
         _rewire_shop_item_focus_chain(player_index, container, shop_items, active_buttons)
+        _rewire_endless_focus_chain(player_index)
 
 
 # 商店物品是竖排 4 张卡；买到中间某一格后，空格子的按钮被设为 FOCUS_NONE。
@@ -424,6 +457,86 @@ func _resolve_last_online_shop_target(menu_sync, player_index: int):
         return null
     return menu_sync._get_control_for_shop_target(self, player_index, target_key)
 
+func _any_local_item_popup_visible() -> bool:
+    if not has_method("_get_item_popup"):
+        return false
+    for player_index in _shop_focus_guard_player_indices():
+        var popup = _get_item_popup(int(player_index))
+        if _is_live_mouse_ref(popup) and popup is Control and popup.is_visible_in_tree():
+            return true
+    return false
+
+
+func _is_control_in_any_local_item_popup(control) -> bool:
+    if not has_method("_get_item_popup"):
+        return false
+    for player_index in _shop_focus_guard_player_indices():
+        if _is_control_in_local_item_popup(control, int(player_index)):
+            return true
+    return false
+
+
+func _is_mouse_over_any_local_item_popup(point: Vector2) -> bool:
+    if not has_method("_get_item_popup"):
+        return false
+    for player_index in _shop_focus_guard_player_indices():
+        var popup = _get_item_popup(int(player_index))
+        if _is_live_mouse_ref(popup) and popup is Control and popup.is_visible_in_tree() and popup.get_global_rect().has_point(point):
+            return true
+    return false
+
+
+func _rewire_endless_focus_chain(player_index: int) -> void:
+    if not has_method("_get_coop_player_container"):
+        return
+    var player_container = _get_coop_player_container(player_index)
+    if not _is_live_mouse_ref(player_container):
+        return
+    var endless = player_container.get_node_or_null("%EndlessButton")
+    var go_button = _get_go_button(player_index) if has_method("_get_go_button") else null
+    if endless != null and not _is_live_mouse_ref(endless):
+        endless = null
+    if go_button != null and not _is_live_mouse_ref(go_button):
+        go_button = null
+    var last_element = null
+    if has_method("_get_gear_container"):
+        var gear = _get_gear_container(player_index)
+        if _is_live_mouse_ref(gear):
+            for property_name in ["items_container", "weapons_container"]:
+                var inventory = gear.get(property_name) if property_name in gear else null
+                if not _is_live_mouse_ref(inventory):
+                    continue
+                var elements = inventory.get("_elements") if "_elements" in inventory else null
+                if not _is_live_mouse_ref(elements):
+                    continue
+                for child in elements.get_children():
+                    if _is_inventory_focus_target(child):
+                        last_element = child
+    var endless_state = "-"
+    if endless != null:
+        endless_state = str(endless.get_instance_id()) + ":" + str(endless.visible)
+    var go_state = str(go_button.get_instance_id()) if go_button != null else "-"
+    var last_state = str(last_element.get_instance_id()) if last_element != null else "-"
+    var key = "%s|%s|%s|%s" % [endless_state, go_state, last_state, str(player_index)]
+    if str(_endless_focus_key_by_player.get(player_index, "")) == key:
+        return
+    _endless_focus_key_by_player[player_index] = key
+    if endless != null and endless is Control:
+        if endless.visible:
+            if last_element != null:
+                endless.focus_neighbour_top = endless.get_path_to(last_element)
+            if go_button != null:
+                endless.focus_neighbour_bottom = endless.get_path_to(go_button)
+        else:
+            endless.focus_neighbour_top = NodePath("")
+            endless.focus_neighbour_bottom = NodePath("")
+    if go_button != null and go_button is Control:
+        if endless != null and endless.visible:
+            go_button.focus_neighbour_top = go_button.get_path_to(endless)
+        elif last_element != null:
+            go_button.focus_neighbour_top = go_button.get_path_to(last_element)
+
+
 func _is_control_in_local_item_popup(control, player_index: int) -> bool:
     if not _is_live_mouse_ref(control) or not has_method("_get_item_popup"):
         return false
@@ -514,6 +627,13 @@ func _on_local_shop_gui_input(event: InputEvent, control: Control, player_index:
 func _poll_shop_mouse_fallback() -> void:
     _sync_shop_focus_modes()
     var hovered = _find_wired_shop_control_at_mouse()
+    # A visible detail/combine popup is modal for the mouse router: do not let
+    # the polling fallback hover/activate the shop or inventory controls behind
+    # it (clicks are meant for the popup's own buttons).
+    if hovered != null and _any_local_item_popup_visible():
+        var hovered_control = hovered.get("control", null)
+        if not _is_control_in_any_local_item_popup(hovered_control):
+            hovered = null
     if hovered != null:
         var hovered_control = hovered.get("control", null)
         var hovered_player = int(hovered.get("player_index", -1))

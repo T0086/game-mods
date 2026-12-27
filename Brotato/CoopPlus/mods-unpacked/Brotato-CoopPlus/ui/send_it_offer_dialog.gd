@@ -27,6 +27,8 @@ const FALLBACK_TIMEOUT := 20.0
 const RESULT_TIMEOUT := 8.0
 # How long a success notice stays up before the dialog closes itself.
 const SUCCESS_LINGER := 1.6
+const PAD_A := 0
+const PAD_B := 1
 
 var _api = null
 var _service = null
@@ -49,6 +51,8 @@ var _answered := false
 var _result_deadline := 0.0
 # Countdown for a terminal notice ("sent", "timed out") before it auto-closes.
 var _notice_left := 0.0
+var _pad_accept_was := false
+var _pad_decline_was := false
 
 
 func _ready() -> void:
@@ -139,6 +143,8 @@ func _on_offer_invited(invite) -> void:
         _set_buttons_visible(true)
         _root.visible = true
         _set_modal(true)
+        _pad_accept_was = _any_joy_button(PAD_A)
+        _pad_decline_was = _any_joy_button(PAD_B)
         if _accept_button.visible and not _accept_button.disabled:
                 _accept_button.grab_focus()
         else:
@@ -163,12 +169,35 @@ func _process(delta: float) -> void:
                         if _result_deadline <= 0.0:
                                 _finish("")
                 return
+        _poll_gamepad()
+        if _answered or _active_invite == null:
+                return
         _time_left -= delta
         if _time_left <= 0.0:
                 _respond(false)
                 _finish(tr("SEND_IT_OFFER_TIMED_OUT"))
                 return
         _status.text = _format(tr("SEND_IT_OFFER_COUNTDOWN"), int(ceil(_time_left)))
+
+
+func _any_joy_button(button: int) -> bool:
+        for device in Input.get_connected_joypads():
+                if Input.is_joy_button_pressed(int(device), button):
+                        return true
+        return false
+
+
+func _poll_gamepad() -> void:
+        var accept = _any_joy_button(PAD_A)
+        var decline = _any_joy_button(PAD_B)
+        if accept and not _pad_accept_was:
+                if _accept_button.visible and not _accept_button.disabled:
+                        _accept_button.emit_signal("pressed")
+        if decline and not _pad_decline_was:
+                if _decline_button.visible and not _decline_button.disabled:
+                        _decline_button.emit_signal("pressed")
+        _pad_accept_was = accept
+        _pad_decline_was = decline
 
 
 # Show or hide the answer buttons. During the post-accept wait they are hidden so
@@ -380,3 +409,4 @@ func _format(template: String, a, b = null) -> String:
         if b == null:
                 return template % str(a)
         return template % [str(a), str(b)]
+

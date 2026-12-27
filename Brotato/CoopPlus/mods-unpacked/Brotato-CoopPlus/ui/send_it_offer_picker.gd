@@ -20,6 +20,10 @@ const DIALOG_LAYER := 95
 # The picker is a local convenience, not part of the handshake, so a generous
 # deadline only stops it lingering if the player walks away.
 const IDLE_TIMEOUT := 30.0
+const PAD_A := 0
+const PAD_B := 1
+const PAD_DPAD_UP := 11
+const PAD_DPAD_DOWN := 12
 
 var _service = null
 var _modal = null
@@ -38,6 +42,11 @@ var _open := false
 # One Button per player index, built lazily; the row is rebuilt on every open so
 # availability reflects the current state of the shop and the other purses.
 var _rows := []
+var _pad_accept_was := false
+var _pad_cancel_was := false
+var _pad_up_was := false
+var _pad_down_was := false
+var _pad_repeat := 0.0
 
 
 func _ready() -> void:
@@ -105,6 +114,13 @@ func open_picker(shop_item, sender: int) -> void:
         _set_modal(true)
         set_process(true)
         _focus_first_enabled()
+        # Swallow the gamepad button that opened this picker so it cannot select
+        # the first teammate in the same frame.
+        _pad_accept_was = _any_joy_button(PAD_A)
+        _pad_cancel_was = _any_joy_button(PAD_B)
+        _pad_up_was = _pad_up_pressed()
+        _pad_down_was = _pad_down_pressed()
+        _pad_repeat = 0.0
 
 
 func _rebuild_rows() -> void:
@@ -148,17 +164,92 @@ func _format(template: String, value) -> String:
 
 
 func _focus_first_enabled() -> void:
-        for button in _rows:
-                if is_instance_valid(button) and button.visible and not button.disabled:
-                        button.grab_focus()
-                        return
+        var selectable = _selectable_buttons()
+        if not selectable.empty():
+                selectable[0].grab_focus()
+                return
         if is_instance_valid(_cancel_button):
                 _cancel_button.grab_focus()
+
+
+func _selectable_buttons() -> Array:
+        var out := []
+        for button in _rows:
+                if is_instance_valid(button) and button.visible and not button.disabled:
+                        out.append(button)
+        if is_instance_valid(_cancel_button):
+                out.append(_cancel_button)
+        return out
+
+
+func _any_joy_button(button: int) -> bool:
+        for device in Input.get_connected_joypads():
+                if Input.is_joy_button_pressed(int(device), button):
+                        return true
+        return false
+
+
+func _pad_up_pressed() -> bool:
+        for device in Input.get_connected_joypads():
+                var d = int(device)
+                if Input.is_joy_button_pressed(d, PAD_DPAD_UP):
+                        return true
+                if Input.get_joy_axis(d, 1) < -0.55:
+                        return true
+        return false
+
+
+func _pad_down_pressed() -> bool:
+        for device in Input.get_connected_joypads():
+                var d = int(device)
+                if Input.is_joy_button_pressed(d, PAD_DPAD_DOWN):
+                        return true
+                if Input.get_joy_axis(d, 1) > 0.55:
+                        return true
+        return false
+
+
+func _poll_gamepad(delta: float) -> void:
+        var accept = _any_joy_button(PAD_A)
+        var cancel = _any_joy_button(PAD_B)
+        var up_held = _pad_up_pressed()
+        var down_held = _pad_down_pressed()
+        var up_edge = up_held and not _pad_up_was
+        var down_edge = down_held and not _pad_down_was
+        _pad_repeat -= delta
+        var up_repeat = up_held and _pad_up_was and _pad_repeat <= 0.0
+        var down_repeat = down_held and _pad_down_was and _pad_repeat <= 0.0
+        if up_edge or down_edge:
+                _pad_repeat = 0.32
+        elif up_repeat or down_repeat:
+                _pad_repeat = 0.16
+        var move = -1 if (up_edge or up_repeat) else (1 if (down_edge or down_repeat) else 0)
+        if move != 0:
+                var selectable = _selectable_buttons()
+                if selectable.size() > 1:
+                        var current = get_viewport().gui_get_focus_owner()
+                        var index = selectable.find(current)
+                        if index < 0:
+                                index = 0
+                        else:
+                                index = (index + move + selectable.size()) % selectable.size()
+                        selectable[index].grab_focus()
+        if accept and not _pad_accept_was:
+                var focused = get_viewport().gui_get_focus_owner()
+                if is_instance_valid(focused) and focused is BaseButton and not focused.disabled:
+                        focused.emit_signal("pressed")
+        if cancel and not _pad_cancel_was:
+                _on_cancel()
+        _pad_accept_was = accept
+        _pad_cancel_was = cancel
+        _pad_up_was = up_held
+        _pad_down_was = down_held
 
 
 func _process(delta: float) -> void:
         if not _open:
                 return
+        _poll_gamepad(delta)
         _time_left -= delta
         if _time_left <= 0.0:
                 _close()
@@ -214,3 +305,4 @@ func _close() -> void:
         if is_instance_valid(_root):
                 _root.visible = false
         _set_modal(false)
+
