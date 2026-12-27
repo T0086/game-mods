@@ -151,8 +151,8 @@ func _install_translations() -> void:
         en.add_message("SEND_IT_OFFER_BUTTON", "Offer to P%s")
         # Tap-to-recommend entry point (T). One press opens the picker; the button
         # below carries the same instruction for mouse users.
-        en.add_message("SEND_IT_OFFER_TAP", "Recommend (T / Accept)")
-        en.add_message("SEND_IT_OFFER_TAP_TOOLTIP", "Press T, or focus this button and press Accept, to choose who receives this offer")
+        en.add_message("SEND_IT_OFFER_TAP", "Recommend (T / R3)")
+        en.add_message("SEND_IT_OFFER_TAP_TOOLTIP", "Press T, press the right stick (R3), or push the right stick down, to choose who receives this offer")
         en.add_message("SEND_IT_OFFER_HINT_UNAVAILABLE", "No teammate can take this offer")
         # Target picker
         en.add_message("SEND_IT_OFFER_PICK_TITLE", "Recommend to whom?")
@@ -218,8 +218,8 @@ func _install_translations() -> void:
         zh.add_message("SEND_IT_ITEM_LIMIT", "已达物品上限")
         zh.add_message("SEND_IT_OFFER_BUTTON", "推荐给 P%s")
         # 按一下 T 即触发推荐；按钮文字给出同样的说明，供鼠标玩家使用
-        zh.add_message("SEND_IT_OFFER_TAP", "推荐给队友（T / 确认）")
-        zh.add_message("SEND_IT_OFFER_TAP_TOOLTIP", "按 T，或把焦点移到这里按确认键，选择推荐给哪位队友")
+        zh.add_message("SEND_IT_OFFER_TAP", "推荐给队友（T / 右摇杆）")
+        zh.add_message("SEND_IT_OFFER_TAP_TOOLTIP", "按 T、按下右摇杆（R3），或把右摇杆向下拨，选择推荐给哪位队友")
         zh.add_message("SEND_IT_OFFER_HINT_UNAVAILABLE", "没有队友可以接收该商品")
         # 玩家选择对话框
         zh.add_message("SEND_IT_OFFER_PICK_TITLE", "推荐给哪位队友？")

@@ -18,6 +18,11 @@ signal send_it_offer_picker_requested(shop_item, sender)
 # edge-detected (`_send_it_key_was_down`): without that, holding T would reopen the
 # picker every frame.
 const SEND_IT_OFFER_KEY = KEY_T
+# Gamepad shortcut for the same offer entry point: right stick click (R3) or
+# pushing the right stick down. In the shop the right stick is otherwise unused
+# (battle aiming/camera zoom only apply in battle).
+const PAD_R3 := 8
+const STICK_AXIS_RIGHT_Y := 3
 # Published by ui/bo_modal.gd while any of this mod's dialogs is open. With a
 # tap-to-open gesture this matters: the picker is itself modal, so pressing T again
 # while it is up must not rebuild it (which would discard the player's selection).
@@ -246,7 +251,8 @@ func _process(delta: float) -> void:
         # `_send_it_offer_armed` instead, so the two concerns do not fight over one
         # flag. The per-frame cost is one key test.
         ._process(delta)
-        var just_pressed = _send_it_note_key_state(Input.is_key_pressed(SEND_IT_OFFER_KEY))
+        var offer_input = Input.is_key_pressed(SEND_IT_OFFER_KEY) or _send_it_pad_offer_pressed()
+        var just_pressed = _send_it_note_key_state(offer_input)
         if not _send_it_offer_armed:
                 return
         # The card was hidden or the offer vanished under us (hide_hints nulls
@@ -271,6 +277,16 @@ func _process(delta: float) -> void:
 # in _process) also means the latch keeps updating while the entry point is
 # disarmed -- otherwise releasing T behind a hidden card would leave a stale "down"
 # reading that swallows the next press.
+func _send_it_pad_offer_pressed() -> bool:
+        for device in Input.get_connected_joypads():
+                var d = int(device)
+                if Input.is_joy_button_pressed(d, PAD_R3):
+                        return true
+                if Input.get_joy_axis(d, STICK_AXIS_RIGHT_Y) > 0.65:
+                        return true
+        return false
+
+
 func _send_it_note_key_state(pressed: bool) -> bool:
         var just_pressed = pressed and not _send_it_key_was_down
         _send_it_key_was_down = pressed
