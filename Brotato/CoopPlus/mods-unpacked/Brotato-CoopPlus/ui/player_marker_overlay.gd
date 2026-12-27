@@ -17,6 +17,8 @@ const HUD_MODE_FULL := "全显示"
 const HUD_MODE_COMPACT := "缩小四角"
 const HUD_MODE_OVERHEAD := "只在队友头上"
 const HUD_CORNER_SCALE := 0.68
+const HUD_LAYOUT_FILE := "user://coop_plus/hud_layout.json"
+const HUD_DRAG_SETTING := "ENABLE_HUD_DRAG"
 
 const API_GROUP = "brotato_online_api"
 const LOCATOR_PATH = "/root/ModLoader/six666-BrotatoOnline/BrotatoOnlineRuntimeLocator"
@@ -79,12 +81,22 @@ var _was_drawing: bool = false
 var _locator = null
 var _api = null
 
+# 四角血条/经验条可拖动：偏移量按槽位（0..3）保存，原生位置按节点实例单独记，
+# 这样换分辨率/重进战斗时都是“原生位置 + 偏移”，不会越拖越偏。
+var _hud_offsets := {}
+var _hud_native_positions := {}
+var _hud_dragging := false
+var _hud_drag_container = null
+var _hud_drag_index := -1
+
 
 func _ready() -> void:
         mouse_filter = MOUSE_FILTER_IGNORE
         rect_position = Vector2.ZERO
         _font = load("res://resources/fonts/actual/base/font_smallest_text.tres")
+        _load_hud_layout()
         set_process(true)
+        set_process_input(true)
         ModLoaderLog.info("Player marker overlay ready (F7 toggles).", LOG_NAME)
 
 
@@ -146,6 +158,141 @@ func _apply_corner_hud_mode() -> void:
                         container.rect_scale = Vector2.ONE
                         container.rect_pivot_offset = Vector2.ZERO
                 container.modulate = Color(1.0, 1.0, 1.0, 0.0 if mode == HUD_MODE_OVERHEAD else 1.0)
+        _apply_hud_drag_positions(hud)
+
+
+func _is_hud_drag_allowed() -> bool:
+        return _is_in_battle_scene() and BO_SETTINGS.gate(self, HUD_DRAG_SETTING)
+
+
+func _apply_hud_drag_positions(hud) -> void:
+        var enabled = BO_SETTINGS.gate(self, HUD_DRAG_SETTING)
+        var view = _get_view_size()
+        for index in range(4):
+                var container = hud.get_node_or_null("LifeContainerP%d" % (index + 1))
+                if not (container is Control):
+                        continue
+                var instance_id = int(container.get_instance_id())
+                if not _hud_native_positions.has(instance_id):
+                        _hud_native_positions[instance_id] = container.rect_position
+                if _hud_dragging and container == _hud_drag_container:
+                        continue
+                var target: Vector2 = _hud_native_positions[instance_id]
+                if enabled and _hud_offsets.has(index):
+                        target += _hud_offsets[index]
+                var scaled_size = container.rect_size * container.rect_scale
+                target.x = clamp(target.x, 0.0, max(0.0, view.x - scaled_size.x))
+                target.y = clamp(target.y, 0.0, max(0.0, view.y - scaled_size.y))
+                if container.rect_position.distance_to(target) > 0.01:
+                        container.rect_position = target.round()
+
+
+func _input(event: InputEvent) -> void:
+        if not (event is InputEventMouseButton) and not (event is InputEventMouseMotion):
+                return
+        if event is InputEventMouseButton and event.button_index != BUTTON_LEFT:
+                return
+        if not _is_hud_drag_allowed():
+                if _hud_dragging:
+                        _finish_hud_drag()
+                return
+        if event is InputEventMouseButton and event.pressed:
+                var hit = _hud_drag_hit(event.position)
+                if hit == null:
+                        return
+                _hud_dragging = true
+                _hud_drag_container = hit.get("container")
+                _hud_drag_index = int(hit.get("index"))
+                get_viewport().set_input_as_handled()
+        elif event is InputEventMouseButton:
+                if _hud_dragging:
+                        _finish_hud_drag()
+                        get_viewport().set_input_as_handled()
+        elif event is InputEventMouseMotion and _hud_dragging:
+                if not _is_live(_hud_drag_container) or not _hud_drag_container.is_visible_in_tree():
+                        _finish_hud_drag()
+                        return
+                var scale = _hud_drag_container.rect_scale
+                var factor = Vector2(1.0, 1.0)
+                if abs(scale.x) > 0.001 and abs(scale.y) > 0.001:
+                        factor = Vector2(1.0 / scale.x, 1.0 / scale.y)
+                _hud_drag_container.rect_position += event.relative * factor
+                get_viewport().set_input_as_handled()
+
+
+func _hud_drag_hit(point: Vector2):
+        var scene = _get_battle_scene()
+        if scene == null:
+                return null
+        var hud = scene.get_node_or_null("UI/HUD")
+        if hud == null:
+                return null
+        for index in range(3, -1, -1):
+                var container = hud.get_node_or_null("LifeContainerP%d" % (index + 1))
+                if not (container is Control) or not container.is_visible_in_tree():
+                        continue
+                if container.modulate.a <= 0.01:
+                        continue
+                if container.get_global_rect().has_point(point):
+                        return {"container": container, "index": index}
+        return null
+
+
+func _finish_hud_drag() -> void:
+        if _hud_dragging and _is_live(_hud_drag_container) and _hud_drag_index >= 0:
+                var instance_id = int(_hud_drag_container.get_instance_id())
+                if not _hud_native_positions.has(instance_id):
+                        _hud_native_positions[instance_id] = _hud_drag_container.rect_position
+                var offset = _hud_drag_container.rect_position - _hud_native_positions[instance_id]
+                if offset.length() < 0.5:
+                        _hud_offsets.erase(_hud_drag_index)
+                else:
+                        _hud_offsets[_hud_drag_index] = offset
+                _save_hud_layout()
+        _hud_dragging = false
+        _hud_drag_container = null
+        _hud_drag_index = -1
+
+
+func _load_hud_layout() -> void:
+        _hud_offsets.clear()
+        var file = File.new()
+        if not file.file_exists(HUD_LAYOUT_FILE):
+                return
+        if file.open(HUD_LAYOUT_FILE, File.READ) != OK:
+                return
+        var parsed = JSON.parse(file.get_as_text())
+        file.close()
+        if parsed.error != OK or typeof(parsed.result) != TYPE_DICTIONARY:
+                return
+        for key in parsed.result.keys():
+                var text = str(key)
+                if not text.begins_with("P"):
+                        continue
+                var index = int(text.substr(1)) - 1
+                if index < 0 or index > 3:
+                        continue
+                var value = parsed.result[key]
+                if typeof(value) != TYPE_DICTIONARY:
+                        continue
+                var x = value.get("x", null)
+                var y = value.get("y", null)
+                if typeof(x) in [TYPE_INT, TYPE_REAL] and typeof(y) in [TYPE_INT, TYPE_REAL]:
+                        _hud_offsets[index] = Vector2(float(x), float(y))
+
+
+func _save_hud_layout() -> void:
+        var dir = Directory.new()
+        dir.make_dir_recursive("user://coop_plus")
+        var out := {}
+        for index in _hud_offsets.keys():
+                var offset = _hud_offsets[index]
+                out["P%d" % (int(index) + 1)] = {"x": offset.x, "y": offset.y}
+        var file = File.new()
+        if file.open(HUD_LAYOUT_FILE, File.WRITE) != OK:
+                return
+        file.store_string(JSON.print(out))
+        file.close()
 
 
 # Scale toward the inside corner so a top-right/bottom-right HUD shrinks inward

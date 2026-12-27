@@ -61,14 +61,20 @@ func _input(event: InputEvent) -> void:
                     continue
                 if not scroll.get_global_rect().has_point(mouse_pos):
                     continue
-                var step = max(48.0, scroll.rect_size.y * 0.25)
-                scroll.scroll_vertical += int(step) * direction
+                # 道具栏是横向滚动（GridContainer 一行 + 横向滚动条），只改
+                # scroll_vertical 时滚轮完全没反应；两个轴都按各自的步长推进，
+                # 内容不溢出的轴会被 ScrollContainer 自己夹在 0，不会乱动。
+                var horizontal_step = max(48.0, scroll.rect_size.x * 0.25)
+                var vertical_step = max(48.0, scroll.rect_size.y * 0.25)
+                scroll.scroll_horizontal += int(horizontal_step) * direction
+                scroll.scroll_vertical += int(vertical_step) * direction
                 get_viewport().set_input_as_handled()
                 return
 
 func _ready() -> void:
     call_deferred("_send_it_wire")
     set_process(true)
+    set_process_input(true)
     call_deferred("_refresh_online_mouse_controls", true)
 
 func _process(delta: float) -> void:
@@ -502,12 +508,15 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
     if not _is_live_mouse_ref(player_container):
         return
     var endless = player_container.get_node_or_null("%EndlessButton")
+    if endless == null:
+        endless = player_container.find_node("EndlessButton", true, false)
     var go_button = _get_go_button(player_index) if has_method("_get_go_button") else null
     if endless != null and not _is_live_mouse_ref(endless):
         endless = null
     if go_button != null and not _is_live_mouse_ref(go_button):
         go_button = null
     var last_element = null
+    var bottom_elements := []
     if has_method("_get_gear_container"):
         var gear = _get_gear_container(player_index)
         if _is_live_mouse_ref(gear):
@@ -518,20 +527,41 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
                 var elements = inventory.get("_elements") if "_elements" in inventory else null
                 if not _is_live_mouse_ref(elements):
                     continue
+                var rows := []
+                var max_bottom := -INF
                 for child in elements.get_children():
-                    if _is_inventory_focus_target(child):
-                        last_element = child
+                    if not _is_inventory_focus_target(child):
+                        continue
+                    last_element = child
+                    rows.append(child)
+                    max_bottom = max(max_bottom, child.get_global_rect().end.y)
+                # 只给最下面一行的格子接出口；上面几行的“下”仍指下一行，
+                # 不能把整个道具网格的下键都改成 Endless/Go。
+                for child in rows:
+                    if child.get_global_rect().end.y >= max_bottom - 8.0:
+                        bottom_elements.append(child)
+    var endless_visible := false
+    if endless != null and endless is Control:
+        endless_visible = endless.is_visible_in_tree() and not (endless is BaseButton and endless.disabled)
+    var bottom_target = endless if endless_visible else go_button
     var endless_state = "-"
     if endless != null:
-        endless_state = str(endless.get_instance_id()) + ":" + str(endless.visible)
+        endless_state = str(endless.get_instance_id()) + ":" + str(endless_visible)
     var go_state = str(go_button.get_instance_id()) if go_button != null else "-"
     var last_state = str(last_element.get_instance_id()) if last_element != null else "-"
-    var key = "%s|%s|%s|%s" % [endless_state, go_state, last_state, str(player_index)]
+    var bottom_state := "-"
+    if bottom_target != null:
+        var bottom_ids := []
+        for child in bottom_elements:
+            bottom_ids.append(str(child.get_instance_id()))
+        bottom_state = str(bottom_target.get_instance_id()) + ":" + ",".join(bottom_ids)
+    var key = "%s|%s|%s|%s|%s" % [endless_state, go_state, last_state, bottom_state, str(player_index)]
     if str(_endless_focus_key_by_player.get(player_index, "")) == key:
         return
     _endless_focus_key_by_player[player_index] = key
     if endless != null and endless is Control:
-        if endless.visible:
+        if endless_visible:
+            endless.focus_mode = Control.FOCUS_ALL
             if last_element != null:
                 endless.focus_neighbour_top = endless.get_path_to(last_element)
             if go_button != null:
@@ -540,10 +570,14 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
             endless.focus_neighbour_top = NodePath("")
             endless.focus_neighbour_bottom = NodePath("")
     if go_button != null and go_button is Control:
-        if endless != null and endless.visible:
+        if endless_visible:
             go_button.focus_neighbour_top = go_button.get_path_to(endless)
         elif last_element != null:
             go_button.focus_neighbour_top = go_button.get_path_to(last_element)
+    if bottom_target != null and bottom_target is Control:
+        for element in bottom_elements:
+            if _is_inventory_focus_target(element):
+                element.focus_neighbour_bottom = element.get_path_to(bottom_target)
 
 
 func _is_control_in_local_item_popup(control, player_index: int) -> bool:
