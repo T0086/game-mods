@@ -14,6 +14,63 @@ var _bo_applying_remote_action_since_msec: int = 0
 # Fix 7: Watchdog for _applying_remote_run_page_action stuck state
 # ==============================================================================
 
+# ==============================================================================
+# Crash fix: reject selection messages addressed to a slot the current selection
+# UI does not have. After a kick + roster compaction, a reconnecting peer used to
+# receive a new slot (RunData count grew back) while the rebuilt selection scene
+# still had the old array sizes; _apply_focus_element()/._on_element_focused()
+# then indexed past the selection arrays and crashed natively at 0x16f8192.
+# ==============================================================================
+
+func receive_menu_message(from_steam_id: String, message: Dictionary) -> void:
+	var msg_type = str(message.get("msg_type", ""))
+	if msg_type in ["menu_focus", "select_character", "select_weapon"]:
+		var slots = _get_slot_manager()
+		if slots != null and slots.has_method("get_player_index_for_steam_id"):
+			var player_index = int(slots.get_player_index_for_steam_id(from_steam_id))
+			if not _cp_selection_player_safe(player_index):
+				ModLoaderLog.info("CoopPlus: dropping %s from %s (player_index=%d not in current selection UI)." % [msg_type, from_steam_id, player_index], BO_LOG_NAME)
+				return
+	.receive_menu_message(from_steam_id, message)
+
+
+func apply_remote_focus_by_item_id(player_index: int, item_id) -> void:
+	if not _cp_selection_player_safe(player_index):
+		return
+	.apply_remote_focus_by_item_id(player_index, item_id)
+
+
+func apply_remote_select_by_item_id(player_index: int, item_id, expected_screen: String = "") -> void:
+	if not _cp_selection_player_safe(player_index):
+		return
+	.apply_remote_select_by_item_id(player_index, item_id, expected_screen)
+
+
+func _cp_selection_player_safe(player_index: int) -> bool:
+	if player_index < 0:
+		return false
+	if RunData == null:
+		return false
+	if player_index >= RunData.get_player_count():
+		return false
+	var selection = _find_current_selection_node()
+	if selection == null:
+		return true
+	var screen = _get_selection_screen(selection)
+	if screen == "weapon_selection":
+		var weapons = selection.get("_player_weapons")
+		if typeof(weapons) == TYPE_ARRAY and weapons.size() > 0 and player_index >= weapons.size():
+			return false
+	elif screen == "character_selection":
+		var characters = selection.get("_player_characters")
+		if typeof(characters) == TYPE_ARRAY and characters.size() > 0 and player_index >= characters.size():
+			return false
+	var displayed = selection.get("displayed_elements")
+	if typeof(displayed) == TYPE_ARRAY and displayed.size() > 0 and player_index >= displayed.size():
+		return false
+	return true
+
+
 func _process(delta: float) -> void:
 	._process(delta)
 	_bo_watchdog_remote_action_freeze()

@@ -12,6 +12,36 @@ const BO_LOG_NAME = "Brotato-CoopPlus-SessionManager"
 
 
 # ==============================================================================
+# Crash fix: do not let a kicked/reconnecting peer re-enter mid-selection.
+# six666's hello path calls _ensure_host_coop_slot_for_remote(), which grows
+# RunData/slot state while the rebuilt character/weapon selection scene still
+# has the old player count. Its next select_weapon then indexes past the
+# selection UI arrays and the native Variant call crashes with 0xc0000005 at
+# 0x16f8192 (observed 14:49 and 15:13: peer_timeout -> kick -> 4->3 compaction
+# -> HELLO_DETAIL from the same peer -> select_weapon -> crash).
+# An already-seated peer still gets hellos processed; only a peer with no slot
+# is deferred. The client keeps retrying hello and can join once selection ends.
+# ==============================================================================
+
+func _handle_p2p_message(from_steam_id: String, message: Dictionary) -> void:
+	if _is_game_host() and str(message.get("msg_type", "")) == "hello" and _cp_in_selection_scene():
+		var slots = _get_slot_manager()
+		if slots != null and slots.has_method("get_player_index_for_steam_id"):
+			if int(slots.get_player_index_for_steam_id(from_steam_id)) < 0:
+				ModLoaderLog.info("CoopPlus: deferring rejoin of %s until selection ends." % from_steam_id, BO_LOG_NAME)
+				return
+	._handle_p2p_message(from_steam_id, message)
+
+
+func _cp_in_selection_scene() -> bool:
+	var scene = get_tree().current_scene if get_tree() != null else null
+	if scene == null:
+		return false
+	var path = str(scene.filename).to_lower()
+	return path.find("character_selection") != -1 or path.find("weapon_selection") != -1
+
+
+# ==============================================================================
 # Fix 1: LAN Join Timeout & Failure Cleanup
 # ==============================================================================
 

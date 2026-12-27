@@ -78,6 +78,9 @@ func _ready() -> void:
     call_deferred("_refresh_online_mouse_controls", true)
 
 func _process(delta: float) -> void:
+    # Gamepad焦点链和空槽位守卫不依赖鼠标开关，必须在下面的鼠标门禁之前跑；
+    # 否则关闭鼠标操作时，道具→无尽/准备 的焦点修复会整个停掉。
+    _apply_empty_slot_focus_guard()
     # Only the mouse routing is gated here. The gift/offer wiring also lives in
     # this file (`_send_it_wire` and friends) and must stay active regardless, so
     # this early return deliberately only stops the mouse polling below.
@@ -158,7 +161,7 @@ func _wire_local_player_mouse_controls(player_index: int) -> void:
                 if _is_live_mouse_ref(inventory_container):
                     if "mouse_focus_enabled" in inventory_container and not bool(inventory_container.mouse_focus_enabled):
                         inventory_container.mouse_focus_enabled = true
-                    var elements = inventory_container.get("_elements") if "_elements" in inventory_container else null
+                    var elements = _inventory_elements_node(inventory_container)
                     _collect_inventory_element_controls(elements, controls)
                     _collect_mouse_buttons(elements, controls)
     if has_method("_get_reroll_button"):
@@ -219,7 +222,6 @@ func _sync_shop_focus_modes() -> void:
     for raw_id in stale:
         _wired_local_mouse_controls.erase(raw_id)
         _native_mouse_down_ids.erase(raw_id)
-    _apply_empty_slot_focus_guard()
 
 
 # Vanilla `ShopItem.deactivate()` only calls `Button.disable()`; it never touches
@@ -261,6 +263,8 @@ func _apply_empty_slot_focus_guard() -> void:
                     button.focus_mode = Control.FOCUS_NONE
                     button.set_meta(BO03_SHOP_EMPTY_SLOT_META, true)
         _rewire_shop_item_focus_chain(player_index, container, shop_items, active_buttons)
+        # inventory 自己会在聚焦/元素变化时重写焦点邻居，所以焦点出口每帧
+        # 都重新压回去（`_rewire_endless_focus_chain` 不再走缓存早退）。
         _rewire_endless_focus_chain(player_index)
 
 
@@ -314,7 +318,7 @@ func _shop_item_lower_boundary(player_index: int):
                 var inventory = gear.get(property_name) if property_name in gear else null
                 if not _is_live_mouse_ref(inventory):
                     continue
-                var elements = inventory.get("_elements") if "_elements" in inventory else null
+                var elements = _inventory_elements_node(inventory)
                 if not _is_live_mouse_ref(elements):
                     continue
                 for child in elements.get_children():
@@ -524,7 +528,7 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
                 var inventory = gear.get(property_name) if property_name in gear else null
                 if not _is_live_mouse_ref(inventory):
                     continue
-                var elements = inventory.get("_elements") if "_elements" in inventory else null
+                var elements = _inventory_elements_node(inventory)
                 if not _is_live_mouse_ref(elements):
                     continue
                 var rows := []
@@ -532,33 +536,21 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
                 for child in elements.get_children():
                     if not _is_inventory_focus_target(child):
                         continue
-                    last_element = child
                     rows.append(child)
                     max_bottom = max(max_bottom, child.get_global_rect().end.y)
-                # 只给最下面一行的格子接出口；上面几行的“下”仍指下一行，
-                # 不能把整个道具网格的下键都改成 Endless/Go。
+                # 每个容器各自找最下面一行：道具栏和武器栏行数可能不同，
+                # 不能拿两个容器合起来的全局最低点来判断。
                 for child in rows:
                     if child.get_global_rect().end.y >= max_bottom - 8.0:
                         bottom_elements.append(child)
+                        last_element = child
     var endless_visible := false
     if endless != null and endless is Control:
         endless_visible = endless.is_visible_in_tree() and not (endless is BaseButton and endless.disabled)
     var bottom_target = endless if endless_visible else go_button
-    var endless_state = "-"
-    if endless != null:
-        endless_state = str(endless.get_instance_id()) + ":" + str(endless_visible)
-    var go_state = str(go_button.get_instance_id()) if go_button != null else "-"
-    var last_state = str(last_element.get_instance_id()) if last_element != null else "-"
-    var bottom_state := "-"
-    if bottom_target != null:
-        var bottom_ids := []
-        for child in bottom_elements:
-            bottom_ids.append(str(child.get_instance_id()))
-        bottom_state = str(bottom_target.get_instance_id()) + ":" + ",".join(bottom_ids)
-    var key = "%s|%s|%s|%s|%s" % [endless_state, go_state, last_state, bottom_state, str(player_index)]
-    if str(_endless_focus_key_by_player.get(player_index, "")) == key:
-        return
-    _endless_focus_key_by_player[player_index] = key
+    # 关键：不做“已经设过就跳过”的缓存。inventory 的 __set_focus_neighbours()
+    # 会在元素变化/聚焦时把邻居重写回去；一旦被它覆盖，缓存仍以为已生效，
+    # 方向键就永远下不去。每次重新写一遍，写入本身很便宜。
     if endless != null and endless is Control:
         if endless_visible:
             endless.focus_mode = Control.FOCUS_ALL
@@ -599,6 +591,19 @@ func _is_usable_mouse_target(control) -> bool:
     if control is BaseButton and control.disabled:
         return false
     return true
+
+# InventoryContainer 的格子列表在 ScrollSizeContainer/ScrollContainer/Elements
+# 这个子节点上；原版脚本里**没有** `_elements` 这个属性。之前焦点链/鼠标布线
+# 一直在读 `inventory.get("_elements")`，拿到 null 就悄悄跳过了全部库存格子，
+# 所以“道具→无尽/准备”和空槽位焦点修复其实从未生效。
+func _inventory_elements_node(inventory):
+    if not _is_live_mouse_ref(inventory):
+        return null
+    var elements = inventory.get_node_or_null("ScrollSizeContainer/ScrollContainer/Elements")
+    if elements != null:
+        return elements
+    return inventory.get_node_or_null("%Elements")
+
 
 func _collect_inventory_element_controls(elements_node, out: Array) -> void:
     if not _is_live_mouse_ref(elements_node):

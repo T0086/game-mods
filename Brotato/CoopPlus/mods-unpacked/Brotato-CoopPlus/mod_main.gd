@@ -11,6 +11,7 @@ const BASE_EXTENSIONS = [
         "run_data",
         "coop_item_popup",
         "coop_shop",
+        "inventory",
         "progression_mouse_router",
         "main_box_share",
         "my_camera_zoom",
