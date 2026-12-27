@@ -34,14 +34,3 @@ if (Test-Path $betterZip) {
     Write-Host "BetterOnline 已经没有以 .zip 存在（或未订阅），无需处理。"
 }
 Write-Host "完成。启动游戏后检查 %APPDATA%\Brotato\logs\modloader.log 里是否有 Brotato-CoopPlus-v$ver.zip 与 Brotato-CoopPlus。"
-
-
-
-
-
-
-
-
-
-
-
