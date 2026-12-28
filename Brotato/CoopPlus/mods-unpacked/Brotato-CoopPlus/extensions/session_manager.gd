@@ -25,11 +25,22 @@ const BO_LOG_NAME = "Brotato-CoopPlus-SessionManager"
 
 func _handle_p2p_message(from_steam_id: String, message: Dictionary) -> void:
 	if _is_game_host() and str(message.get("msg_type", "")) == "hello" and _cp_in_selection_scene():
+		var hello_id = str(message.get("hello_id", ""))
+		var first_hello = not _seen_client_hello_by_steam_id.has(from_steam_id) or (hello_id != "" and str(_seen_client_hello_by_steam_id[from_steam_id]) != hello_id)
 		var slots = _get_slot_manager()
+		var slot_index = -1
 		if slots != null and slots.has_method("get_player_index_for_steam_id"):
-			if int(slots.get_player_index_for_steam_id(from_steam_id)) < 0:
-				ModLoaderLog.info("CoopPlus: deferring rejoin of %s until selection ends." % from_steam_id, BO_LOG_NAME)
-				return
+			slot_index = int(slots.get_player_index_for_steam_id(from_steam_id))
+		# 选人/选武器阶段不接受任何首次 hello（新加入、被踢后重连、以及
+		# 只是超时后重新握手的旧玩家）。six666 的 hello 会 ensure slot、
+		# refresh lobby members、重复发 setup/selection；这会在选人场景进行中
+		# 改动玩家槽位/界面状态，紧接着的 select_weapon 就会在原生 Variant 调用
+		# 处空指针崩溃（0x16f8192，2026-12-28 13:40 这次没有 kick 也触发了）。
+		# 只挡住 first_hello；已在槽位里的老玩家重试（first=False）照常处理，
+		# 被挡的客户端会重发 hello，等选人结束后的下一次握手再正式接入。
+		if first_hello or slot_index < 0:
+			ModLoaderLog.info("CoopPlus: deferred hello from %s until selection ends (first=%s slot=%d)." % [from_steam_id, str(first_hello), slot_index], BO_LOG_NAME)
+			return
 	._handle_p2p_message(from_steam_id, message)
 
 
