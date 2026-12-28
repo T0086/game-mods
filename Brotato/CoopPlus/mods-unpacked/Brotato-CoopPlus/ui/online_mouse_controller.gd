@@ -19,10 +19,57 @@ var _mouse_down_inventory = null
 var _mouse_down_scene = null
 var _mouse_down_player := -1
 var _hover_element_id := 0
+var _selection_back_down := false
+var _selection_back_id := 0
 
 func _ready() -> void:
     mouse_filter = MOUSE_FILTER_IGNORE
     set_process(true)
+    set_process_input(true)
+
+# 多人联机选人/选武器界面的左上角「返回」按钮：原版/联机下鼠标左键不触发，
+# 只能手柄确认或空格。这里直接接管该按钮的鼠标按下/抬起，消费掉事件并
+# 在按钮内抬起时 emit pressed，让原版 BackButton 的处理器照常执行。
+func _input(event: InputEvent) -> void:
+    if not (event is InputEventMouseButton) or event.button_index != BUTTON_LEFT:
+        return
+    var scene = get_tree().current_scene
+    if not _is_selection_scene(scene):
+        return
+    var api = _get_api()
+    if not _live(api) or not api.has_method("is_online") or not bool(api.is_online()):
+        return
+    if not BO_SETTINGS.gate(self, "ENABLE_MOUSE_CONTROL") or _bo_modal_is_open():
+        return
+    var back = _find_selection_back_button(scene)
+    if event.pressed:
+        if back == null or not _live(back) or back.disabled or not back.is_visible_in_tree():
+            _selection_back_down = false
+            return
+        if back.get_global_rect().has_point(event.position):
+            _selection_back_down = true
+            _selection_back_id = int(back.get_instance_id())
+            get_viewport().set_input_as_handled()
+        else:
+            _selection_back_down = false
+    elif _selection_back_down:
+        _selection_back_down = false
+        get_viewport().set_input_as_handled()
+        if back != null and _live(back) and not back.disabled and int(back.get_instance_id()) == _selection_back_id:
+            if back.is_visible_in_tree() and back.get_global_rect().has_point(event.position):
+                back.emit_signal("pressed")
+        _selection_back_id = 0
+
+
+func _find_selection_back_button(scene):
+    if not _live(scene):
+        return null
+    var back = scene.get_node_or_null("BackButton")
+    if back == null:
+        back = scene.find_node("BackButton", true, false)
+    if back is BaseButton:
+        return back
+    return null
 
 func _process(_delta: float) -> void:
     var scene = get_tree().current_scene

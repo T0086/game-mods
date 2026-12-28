@@ -47,6 +47,7 @@ var _pad_cancel_was := false
 var _pad_up_was := false
 var _pad_down_was := false
 var _pad_repeat := 0.0
+var _last_focus_button: Button = null
 
 
 func _ready() -> void:
@@ -87,6 +88,7 @@ func _build_ui() -> void:
         BO_UI.style_button(_cancel_button)
         _cancel_button.rect_min_size = Vector2(0, BO_UI.BUTTON_HEIGHT)
         _cancel_button.connect("pressed", self, "_on_cancel")
+        _disable_native_focus_step(_cancel_button)
         column.add_child(_cancel_button)
 
 
@@ -138,6 +140,7 @@ func _rebuild_rows() -> void:
                 button.name = "PickPlayer" + str(recipient + 1)
                 BO_UI.style_button(button)
                 button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+                _disable_native_focus_step(button)
                 _list.add_child(button)
                 _rows.append(button)
                 # Own players are not candidates: you cannot recommend an offer to
@@ -163,12 +166,26 @@ func _format(template: String, value) -> String:
         return template % str(value)
 
 
+# 选中P几的弹窗用的是 Godot 原生焦点。原生方向键导航和下面的轮询各走一次，
+# 会造成一次按键跳两格/往下后回不去。这里把每个按钮的四向焦点都指回自己，
+# 只让 _poll_gamepad 负责上下移动。
+func _disable_native_focus_step(button: Button) -> void:
+        button.focus_neighbour_top = NodePath(".")
+        button.focus_neighbour_bottom = NodePath(".")
+        button.focus_neighbour_left = NodePath(".")
+        button.focus_neighbour_right = NodePath(".")
+        button.focus_next = NodePath(".")
+        button.focus_previous = NodePath(".")
+
+
 func _focus_first_enabled() -> void:
         var selectable = _selectable_buttons()
         if not selectable.empty():
+                _last_focus_button = selectable[0]
                 selectable[0].grab_focus()
                 return
         if is_instance_valid(_cancel_button):
+                _last_focus_button = _cancel_button
                 _cancel_button.grab_focus()
 
 
@@ -233,6 +250,7 @@ func _poll_gamepad(delta: float) -> void:
                                 index = 0
                         else:
                                 index = (index + move + selectable.size()) % selectable.size()
+                        _last_focus_button = selectable[index]
                         selectable[index].grab_focus()
         if accept and not _pad_accept_was:
                 var focused = get_viewport().gui_get_focus_owner()
@@ -249,6 +267,15 @@ func _poll_gamepad(delta: float) -> void:
 func _process(delta: float) -> void:
         if not _open:
                 return
+        # 别人在商店里移动光标/焦点时，可能有焦点同步/修复把原生焦点抢走；
+        # 弹窗打开期间始终把焦点拉回本弹窗当前按钮。
+        var selectable = _selectable_buttons()
+        var focused_now = get_viewport().gui_get_focus_owner()
+        if not selectable.has(focused_now):
+                var keep = _last_focus_button if is_instance_valid(_last_focus_button) and selectable.has(_last_focus_button) else (selectable[0] if not selectable.empty() else null)
+                if keep != null:
+                        _last_focus_button = keep
+                        keep.grab_focus()
         _poll_gamepad(delta)
         _time_left -= delta
         if _time_left <= 0.0:

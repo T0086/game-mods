@@ -71,6 +71,38 @@ func _cp_selection_player_safe(player_index: int) -> bool:
 	return true
 
 
+# 送物品/推荐目标弹窗打开时，别的玩家在商店里移动焦点会广播 shop_focus；
+# 这些视觉包在本地弹窗期间不应该把本地玩家的原生/手柄焦点抢走。
+# 弹窗关闭后恢复原逻辑。
+func _apply_shop_focus_visual_action(player_index: int, message: Dictionary) -> bool:
+	if _cp_modal_open() and _cp_is_local_player(player_index):
+		return true
+	return ._apply_shop_focus_visual_action(player_index, message)
+
+
+func _cp_modal_open() -> bool:
+	var tree = get_tree()
+	if tree == null or tree.root == null:
+		return false
+	return tree.root.has_meta("bo_better_online_modal_open") and bool(tree.root.get_meta("bo_better_online_modal_open"))
+
+
+func _cp_is_local_player(player_index: int) -> bool:
+	if player_index < 0 or get_tree() == null:
+		return false
+	for node in get_tree().get_nodes_in_group("brotato_online_api"):
+		if node.has_method("owns_player"):
+			return bool(node.owns_player(player_index))
+		if node.has_method("get_local_player_indices"):
+			var raw = node.get_local_player_indices()
+			if typeof(raw) == TYPE_ARRAY:
+				for value in raw:
+					if int(value) == player_index:
+						return true
+			return false
+	return false
+
+
 func _process(delta: float) -> void:
 	._process(delta)
 	_bo_watchdog_remote_action_freeze()
