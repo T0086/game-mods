@@ -19,6 +19,9 @@ const BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_sett
 # 与手柄 LB/RB（ltrigger/rtrigger）等价，调用同一个 Carousel 翻页方法。
 const SHOP_PREV_KEY := KEY_X
 const SHOP_NEXT_KEY := KEY_C
+const CP_PAD_DPAD_UP := 11
+const CP_PAD_DPAD_DOWN := 12
+const CP_PAD_LEFT_Y := 1
 
 var _mouse_shop_api = null
 var _mouse_shop_player_indices := []
@@ -38,6 +41,8 @@ var _shop_item_focus_key_by_player := {}
 # Reused between frames so the occlusion scan does not allocate per candidate.
 var _occlusion_scratch := []
 var _endless_focus_key_by_player := {}
+var _cp_pad_down_prev := false
+var _cp_pad_up_prev := false
 
 
 func _input(event: InputEvent) -> void:
@@ -120,10 +125,171 @@ func _switch_shop_carousel(direction: int) -> bool:
         switched = true
     return switched
 
+func _cp_pad_poll() -> void:
+    if _bo_modal_is_open():
+        _cp_pad_down_prev = false
+        _cp_pad_up_prev = false
+        return
+    var pressed_down := false
+    var pressed_up := false
+    for device in Input.get_connected_joypads():
+        var d = int(device)
+        if Input.is_joy_button_pressed(d, CP_PAD_DPAD_DOWN) or Input.get_joy_axis(d, CP_PAD_LEFT_Y) > 0.65:
+            pressed_down = true
+        if Input.is_joy_button_pressed(d, CP_PAD_DPAD_UP) or Input.get_joy_axis(d, CP_PAD_LEFT_Y) < -0.65:
+            pressed_up = true
+    if pressed_down and not _cp_pad_down_prev:
+        _cp_handle_pad_nav(1)
+    if pressed_up and not _cp_pad_up_prev:
+        _cp_handle_pad_nav(-1)
+    _cp_pad_down_prev = pressed_down
+    _cp_pad_up_prev = pressed_up
+
+
+# 手柄方向键/左摇杆的兜底移动。FocusEmulator 的选人/商店焦点导航在
+# “道具栏最下面一行 → 无尽/准备”和“属性页 准备完毕 → 属性面板”这两处
+# 不可靠（focus_neighbour 被库存脚本重写/目标不在当前焦点树内时直接不动）。
+# 这里在 FocusEmulator 自己处理完输入后，只在确实该跨区且它没动时补一次，
+# 直接调用游戏自己的 Utils.focus_player_control，并把焦点同步排队给 six666。
+func _cp_handle_pad_nav(direction: int) -> void:
+    for player_index in _shop_focus_guard_player_indices():
+        var pidx = int(player_index)
+        var fe = Utils.get_focus_emulator(pidx)
+        if not _is_live_mouse_ref(fe):
+            continue
+        var current = fe.get("focused_control") if "focused_control" in fe else null
+        if not _is_live_mouse_ref(current) or not (current is Control):
+            continue
+        if not has_method("_get_coop_player_container") or not has_method("_get_gear_container"):
+            continue
+        var player_container = _get_coop_player_container(pidx)
+        if not _is_live_mouse_ref(player_container):
+            continue
+        var gear = _get_gear_container(pidx)
+        if not _is_live_mouse_ref(gear):
+            continue
+        var items_container = gear.get("items_container") if "items_container" in gear else null
+        var weapons_container = gear.get("weapons_container") if "weapons_container" in gear else null
+        var items_elements = _inventory_elements_node(items_container)
+        var weapons_elements = _inventory_elements_node(weapons_container)
+        var go_button = _get_go_button(pidx) if has_method("_get_go_button") else null
+        var endless = player_container.get_node_or_null("%EndlessButton")
+        if endless == null:
+            endless = player_container.find_node("EndlessButton", true, false)
+        var in_items = _cp_is_descendant_of(current, items_elements)
+        var in_weapons = _cp_is_descendant_of(current, weapons_elements)
+        if direction > 0:
+            if in_weapons and _cp_is_bottom_row(current, weapons_elements):
+                var target = _cp_first_focusable(items_elements)
+                if target == null:
+                    target = _cp_shop_down_target(endless, go_button)
+                _cp_focus_shop_target(target, pidx, fe)
+            elif in_items and _cp_is_bottom_row(current, items_elements):
+                _cp_focus_shop_target(_cp_shop_down_target(endless, go_button), pidx, fe)
+            elif _is_live_mouse_ref(endless) and current == endless:
+                _cp_focus_shop_target(go_button, pidx, fe)
+        else:
+            if _is_live_mouse_ref(go_button) and current == go_button:
+                var stats = _cp_visible_stats_container(player_container)
+                if stats != null:
+                    stats.focus_mode = Control.FOCUS_ALL
+                    if _is_live_mouse_ref(go_button):
+                        stats.focus_neighbour_bottom = stats.get_path_to(go_button)
+                    _cp_focus_shop_target(stats, pidx, fe)
+                    continue
+                var up_target = _cp_shop_down_target(endless, null)
+                if up_target == null:
+                    up_target = _cp_last_focusable(items_elements)
+                if up_target == null:
+                    up_target = _cp_last_focusable(weapons_elements)
+                _cp_focus_shop_target(up_target, pidx, fe)
+            elif _is_live_mouse_ref(endless) and current == endless:
+                var up_target = _cp_last_focusable(items_elements)
+                if up_target == null:
+                    up_target = _cp_last_focusable(weapons_elements)
+                _cp_focus_shop_target(up_target, pidx, fe)
+
+
+func _cp_shop_down_target(endless, go_button):
+    if _is_live_mouse_ref(endless) and endless is Control and endless.is_visible_in_tree():
+        if not (endless is BaseButton and endless.disabled):
+            endless.focus_mode = Control.FOCUS_ALL
+            return endless
+    if _is_live_mouse_ref(go_button) and go_button is Control and go_button.is_visible_in_tree():
+        return go_button
+    return null
+
+
+func _cp_visible_stats_container(player_container):
+    for name in ["PrimaryStatsContainer", "SecondaryStatsContainer"]:
+        var stats = player_container.find_node(name, true, false)
+        if stats is Control and stats.is_visible_in_tree():
+            return stats
+    return null
+
+
+func _cp_first_focusable(elements):
+    if not _is_live_mouse_ref(elements):
+        return null
+    for child in elements.get_children():
+        if _is_inventory_focus_target(child):
+            return child
+    return null
+
+
+func _cp_last_focusable(elements):
+    if not _is_live_mouse_ref(elements):
+        return null
+    var target = null
+    for child in elements.get_children():
+        if _is_inventory_focus_target(child):
+            target = child
+    return target
+
+
+func _cp_is_bottom_row(control, elements) -> bool:
+    if not _is_live_mouse_ref(control) or not _is_live_mouse_ref(elements):
+        return false
+    if not (control is Control):
+        return false
+    var max_bottom := -INF
+    var found := false
+    for child in elements.get_children():
+        if _is_inventory_focus_target(child):
+            found = true
+            max_bottom = max(max_bottom, child.get_global_rect().end.y)
+    if not found:
+        return false
+    return control.get_global_rect().end.y >= max_bottom - 8.0
+
+
+func _cp_is_descendant_of(control, ancestor) -> bool:
+    if not _is_live_mouse_ref(control) or not _is_live_mouse_ref(ancestor):
+        return false
+    var current = control
+    while _is_live_mouse_ref(current):
+        if current == ancestor:
+            return true
+        current = current.get_parent()
+    return false
+
+
+func _cp_focus_shop_target(target, player_index: int, focus_emulator) -> void:
+    if not _is_live_mouse_ref(target) or not (target is Control):
+        return
+    if target.focus_mode == Control.FOCUS_NONE:
+        target.focus_mode = Control.FOCUS_ALL
+    Utils.focus_player_control(target, player_index, focus_emulator)
+    var menu_sync = _get_mouse_shop_menu_sync()
+    if _is_live_mouse_ref(menu_sync) and menu_sync.has_method("_queue_shop_focus_from_control"):
+        menu_sync._queue_shop_focus_from_control(self, player_index, target)
+
+
 func _process(delta: float) -> void:
     # Gamepad焦点链和空槽位守卫不依赖鼠标开关，必须在下面的鼠标门禁之前跑；
     # 否则关闭鼠标操作时，道具→无尽/准备 的焦点修复会整个停掉。
     _apply_empty_slot_focus_guard()
+    _cp_pad_poll()
     # Only the mouse routing is gated here. The gift/offer wiring also lives in
     # this file (`_send_it_wire` and friends) and must stay active regardless, so
     # this early return deliberately only stops the mouse polling below.
