@@ -22,8 +22,28 @@ func _cp_find_shop_player_container():
 		current = current.get_parent()
 	return null
 
+func _cp_is_items_container() -> bool:
+	# Elements -> ScrollContainer -> ScrollSizeContainer -> InventoryContainer -> PlayerGearContainer
+	var inventory_container = get_parent()
+	if inventory_container == null:
+		return false
+	inventory_container = inventory_container.get_parent()
+	if inventory_container == null:
+		return false
+	inventory_container = inventory_container.get_parent()
+	if inventory_container == null or inventory_container.get_parent() == null:
+		return false
+	var gear = inventory_container.get_parent()
+	if "items_container" in gear:
+		return gear.get("items_container") == inventory_container
+	return str(inventory_container.name) == "ItemsContainer"
+
+
 func _cp_repair_bottom_exit() -> void:
 	if not is_inside_tree():
+		return
+	# 武器栏保留原版“往下 → 道具栏”的链路；只修道具栏的最终出口。
+	if not _cp_is_items_container():
 		return
 	var container = _cp_find_shop_player_container()
 	if container == null:

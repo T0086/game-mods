@@ -568,6 +568,8 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
         go_button = null
     var last_element = null
     var bottom_elements := []
+    var items_bottom := []
+    var weapons_bottom := []
     if has_method("_get_gear_container"):
         var gear = _get_gear_container(player_index)
         if _is_live_mouse_ref(gear):
@@ -585,12 +587,21 @@ func _rewire_endless_focus_chain(player_index: int) -> void:
                         continue
                     rows.append(child)
                     max_bottom = max(max_bottom, child.get_global_rect().end.y)
-                # 每个容器各自找最下面一行：道具栏和武器栏行数可能不同，
-                # 不能拿两个容器合起来的全局最低点来判断。
+                # 只给道具栏（items_container）接“往下到无尽/准备”的出口。
+                # 武器栏的向下出口必须保留原版链路（武器 → 道具），否则手柄
+                # 会从武器直接跳到准备完毕，永远选不到道具栏。
+                var bottom_row := []
                 for child in rows:
                     if child.get_global_rect().end.y >= max_bottom - 8.0:
-                        bottom_elements.append(child)
-                        last_element = child
+                        bottom_row.append(child)
+                if property_name == "items_container":
+                    items_bottom = bottom_row
+                else:
+                    weapons_bottom = bottom_row
+    # 极少数没有道具栏格子的情况才用武器栏兜底，避免完全走不出去。
+    bottom_elements = items_bottom if not items_bottom.empty() else weapons_bottom
+    if not bottom_elements.empty():
+        last_element = bottom_elements[bottom_elements.size() - 1]
     var endless_visible := false
     if endless != null and endless is Control:
         endless_visible = endless.is_visible_in_tree() and not (endless is BaseButton and endless.disabled)
