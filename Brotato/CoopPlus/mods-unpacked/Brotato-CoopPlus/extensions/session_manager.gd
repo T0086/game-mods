@@ -9,18 +9,29 @@ extends "res://mods-unpacked/six666-BrotatoOnline/scripts/session_manager.gd"
 #    [audit session_manager:4270+]
 
 const BO_LOG_NAME = "Brotato-CoopPlus-SessionManager"
+const CP_RECENT_REMOVED_MSEC := 180000
+var _cp_recently_removed_peers := {}
 
 
 # ==============================================================================
-# Crash fix: do not let a kicked/reconnecting peer re-enter mid-selection.
-# six666's hello path calls _ensure_host_coop_slot_for_remote(), which grows
-# RunData/slot state while the rebuilt character/weapon selection scene still
-# has the old player count. Its next select_weapon then indexes past the
-# selection UI arrays and the native Variant call crashes with 0xc0000005 at
-# 0x16f8192 (observed 14:49 and 15:13: peer_timeout -> kick -> 4->3 compaction
-# -> HELLO_DETAIL from the same peer -> select_weapon -> crash).
-# An already-seated peer still gets hellos processed; only a peer with no slot
-# is deferred. The client keeps retrying hello and can join once selection ends.
+# Crash fix: selection-phase hello guard.
+#
+# 2026-12-27 的崩溃链路是 peer_timeout -> kick -> roster 4->3 压缩 -> 被踢者
+# 再次 hello -> 新槽位/旧选人界面不匹配 -> select_weapon 原生空指针
+# (0xc0000005 @ 0x16f8192)。
+# 2026-12-28 13:40 的崩溃则没有 kick：一个仍在槽位里的老玩家超时后恢复，
+# 在选人阶段发 first=True 的 hello；six666 的 hello 会 ensure slot、刷新成员、
+# 重发 setup/selection，把选人场景中途改乱，后面的 select_weapon 同样崩溃。
+#
+# 但不能一刀切挡掉所有 first hello：新玩家在选人阶段正常加入时也要收到内容
+# 配置和 selection 状态，否则客机会看到角色全锁、不同步（v0.3.26 的问题）。
+# 所以：
+#   - 已有槽位的老玩家 first hello：选人阶段先忽略其副作用（保留旧状态），
+#     等选人结束后的重试再走正常 setup；
+#   - 被踢/刚断开的玩家（短时间内在 recently_removed 里）重连：继续挡到
+#     选人结束，避免旧选人界面上多出槽位；
+#   - 真正的新玩家（无槽位且不在 recently_removed）：正常放行 hello，让
+#     six666 完成加入与内容/选择状态同步。
 # ==============================================================================
 
 func _handle_p2p_message(from_steam_id: String, message: Dictionary) -> void:
@@ -31,17 +42,25 @@ func _handle_p2p_message(from_steam_id: String, message: Dictionary) -> void:
 		var slot_index = -1
 		if slots != null and slots.has_method("get_player_index_for_steam_id"):
 			slot_index = int(slots.get_player_index_for_steam_id(from_steam_id))
-		# 选人/选武器阶段不接受任何首次 hello（新加入、被踢后重连、以及
-		# 只是超时后重新握手的旧玩家）。six666 的 hello 会 ensure slot、
-		# refresh lobby members、重复发 setup/selection；这会在选人场景进行中
-		# 改动玩家槽位/界面状态，紧接着的 select_weapon 就会在原生 Variant 调用
-		# 处空指针崩溃（0x16f8192，2026-12-28 13:40 这次没有 kick 也触发了）。
-		# 只挡住 first_hello；已在槽位里的老玩家重试（first=False）照常处理，
-		# 被挡的客户端会重发 hello，等选人结束后的下一次握手再正式接入。
-		if first_hello or slot_index < 0:
-			ModLoaderLog.info("CoopPlus: deferred hello from %s until selection ends (first=%s slot=%d)." % [from_steam_id, str(first_hello), slot_index], BO_LOG_NAME)
+		if slot_index >= 0:
+			if first_hello:
+				ModLoaderLog.info("CoopPlus: ignoring first hello from seated peer %s during selection." % from_steam_id, BO_LOG_NAME)
+				return
+		elif _cp_was_recently_removed(from_steam_id):
+			ModLoaderLog.info("CoopPlus: deferring rejoin of recently removed peer %s until selection ends." % from_steam_id, BO_LOG_NAME)
 			return
+		# 真正的新玩家（无槽位且近期未被移除）：放行，保证客机拿到内容和选择状态。
 	._handle_p2p_message(from_steam_id, message)
+
+
+func _cp_was_recently_removed(peer_key: String) -> bool:
+	if not _cp_recently_removed_peers.has(peer_key):
+		return false
+	var stamp = int(_cp_recently_removed_peers.get(peer_key, 0))
+	if stamp <= 0 or OS.get_ticks_msec() - stamp > CP_RECENT_REMOVED_MSEC:
+		_cp_recently_removed_peers.erase(peer_key)
+		return false
+	return true
 
 
 func _cp_in_selection_scene() -> bool:
@@ -95,6 +114,7 @@ func _on_transport_peer_disconnected(transport: Node, peer) -> void:
 # ==============================================================================
 
 func _remove_player_connection(peer_key: String) -> void:
+	_cp_recently_removed_peers[peer_key] = OS.get_ticks_msec()
 	_bo_clear_peer_hello_and_setup_caches(peer_key)
 	._remove_player_connection(peer_key)
 	# In lobby phase, prune disconnected LAN keys so slots do not accumulate
