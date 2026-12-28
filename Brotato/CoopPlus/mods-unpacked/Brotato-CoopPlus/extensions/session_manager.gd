@@ -9,58 +9,31 @@ extends "res://mods-unpacked/six666-BrotatoOnline/scripts/session_manager.gd"
 #    [audit session_manager:4270+]
 
 const BO_LOG_NAME = "Brotato-CoopPlus-SessionManager"
-const CP_RECENT_REMOVED_MSEC := 180000
-var _cp_recently_removed_peers := {}
 
 
 # ==============================================================================
-# Crash fix: selection-phase hello guard.
+# Crash fix: hello during selection must sync the client, but six666's deferred
+# auto-prime corrupts the host selection state.
 #
-# 2026-12-27 的崩溃链路是 peer_timeout -> kick -> roster 4->3 压缩 -> 被踢者
-# 再次 hello -> 新槽位/旧选人界面不匹配 -> select_weapon 原生空指针
-# (0xc0000005 @ 0x16f8192)。
-# 2026-12-28 13:40 的崩溃则没有 kick：一个仍在槽位里的老玩家超时后恢复，
-# 在选人阶段发 first=True 的 hello；six666 的 hello 会 ensure slot、刷新成员、
-# 重发 setup/selection，把选人场景中途改乱，后面的 select_weapon 同样崩溃。
+# 2026-12-28 13:40 crash: a seated peer sent first=true hello during
+# character_selection. Processing hello is required -- the client needs the
+# content setup + selection_state, otherwise it shows every character locked.
+# But hello also calls _schedule_prime_and_broadcast_after_remote_join(), whose
+# deferred host_auto_prime_character_selection_after_remote_join() runs
+# _apply_focus_element() over every RunData player slot while the selection
+# scene is still being rebuilt/rejoined. The later select_weapon then crashes
+# natively at 0x16f8192 (same old Variant null call).
 #
-# 但不能一刀切挡掉所有 first hello：新玩家在选人阶段正常加入时也要收到内容
-# 配置和 selection 状态，否则客机会看到角色全锁、不同步（v0.3.26 的问题）。
-# 所以：
-#   - 已有槽位的老玩家 first hello：选人阶段先忽略其副作用（保留旧状态），
-#     等选人结束后的重试再走正常 setup；
-#   - 被踢/刚断开的玩家（短时间内在 recently_removed 里）重连：继续挡到
-#     选人结束，避免旧选人界面上多出槽位；
-#   - 真正的新玩家（无槽位且不在 recently_removed）：正常放行 hello，让
-#     six666 完成加入与内容/选择状态同步。
+# v0.3.26/v0.3.27 blocked the hello itself -> client stayed all-locked.
+# This version always lets hello run (setup/selection state reaches the client)
+# and only skips the deferred auto-prime/broadcast while in a selection scene.
 # ==============================================================================
 
-func _handle_p2p_message(from_steam_id: String, message: Dictionary) -> void:
-	if _is_game_host() and str(message.get("msg_type", "")) == "hello" and _cp_in_selection_scene():
-		var hello_id = str(message.get("hello_id", ""))
-		var first_hello = not _seen_client_hello_by_steam_id.has(from_steam_id) or (hello_id != "" and str(_seen_client_hello_by_steam_id[from_steam_id]) != hello_id)
-		var slots = _get_slot_manager()
-		var slot_index = -1
-		if slots != null and slots.has_method("get_player_index_for_steam_id"):
-			slot_index = int(slots.get_player_index_for_steam_id(from_steam_id))
-		if slot_index >= 0:
-			if first_hello:
-				ModLoaderLog.info("CoopPlus: ignoring first hello from seated peer %s during selection." % from_steam_id, BO_LOG_NAME)
-				return
-		elif _cp_was_recently_removed(from_steam_id):
-			ModLoaderLog.info("CoopPlus: deferring rejoin of recently removed peer %s until selection ends." % from_steam_id, BO_LOG_NAME)
-			return
-		# 真正的新玩家（无槽位且近期未被移除）：放行，保证客机拿到内容和选择状态。
-	._handle_p2p_message(from_steam_id, message)
-
-
-func _cp_was_recently_removed(peer_key: String) -> bool:
-	if not _cp_recently_removed_peers.has(peer_key):
-		return false
-	var stamp = int(_cp_recently_removed_peers.get(peer_key, 0))
-	if stamp <= 0 or OS.get_ticks_msec() - stamp > CP_RECENT_REMOVED_MSEC:
-		_cp_recently_removed_peers.erase(peer_key)
-		return false
-	return true
+func _schedule_prime_and_broadcast_after_remote_join() -> void:
+	if _is_game_host() and _cp_in_selection_scene():
+		ModLoaderLog.info("CoopPlus: skipping host selection auto-prime during selection for remote join.", BO_LOG_NAME)
+		return
+	._schedule_prime_and_broadcast_after_remote_join()
 
 
 func _cp_in_selection_scene() -> bool:
@@ -114,7 +87,6 @@ func _on_transport_peer_disconnected(transport: Node, peer) -> void:
 # ==============================================================================
 
 func _remove_player_connection(peer_key: String) -> void:
-	_cp_recently_removed_peers[peer_key] = OS.get_ticks_msec()
 	_bo_clear_peer_hello_and_setup_caches(peer_key)
 	._remove_player_connection(peer_key)
 	# In lobby phase, prune disconnected LAN keys so slots do not accumulate

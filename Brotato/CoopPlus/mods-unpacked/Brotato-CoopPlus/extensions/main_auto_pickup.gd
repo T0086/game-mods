@@ -17,10 +17,10 @@ extends "res://main.gd"
 # - meca chip: meca-only, or (not mutant-only and evolution > 0);
 # - mutation jar: mutant-only, or (not meca-only and evolution < 0);
 # - dual evolution players can take either when evolution != 0.
-# Every eligible living player gets one copy of each remaining pickup (crate
-# logic within the eligible group): same-direction players all get one, while
-# players of the other direction get nothing. No eligible player -> the pickup
-# is left on the ground untouched.
+# Every eligible player — including dead players — gets one copy of each
+# remaining pickup (crate logic within the eligible group): same-direction
+# players all get one, while players of the other direction get nothing. No
+# eligible player -> the pickup is left on the ground untouched.
 
 const CP_BO_SETTINGS = preload("res://mods-unpacked/Brotato-CoopPlus/global/bo_settings.gd")
 
@@ -110,7 +110,7 @@ func _cp_grant_shared_special(data, kind: String, id: String, picker_index: int)
 	if data == null:
 		return
 	var shared = []
-	for idx in _cp_alive_players():
+	for idx in _cp_special_targets():
 		var target = int(idx)
 		if target == picker_index:
 			continue
@@ -245,7 +245,7 @@ func _cp_auto_collect_specials() -> void:
 	var consumables = get("_consumables")
 	if typeof(consumables) != TYPE_ARRAY or consumables.empty():
 		return
-	var targets = _cp_alive_players()
+	var targets = _cp_special_targets()
 	if targets.empty():
 		return
 	var online = _cp_is_online_session()
@@ -347,12 +347,13 @@ func _cp_remove_special_node(consumable, id: String) -> void:
 		consumable.queue_free()
 
 
-func _cp_alive_players() -> Array:
+# 罐子/芯片的发放目标：包含已经死亡的玩家。死亡玩家在原版里只是不再参与
+# 战斗，但 RunData 槽位和进化方向还在；用户要求死亡后回合结束也能吸罐子/
+# 芯片，所以这里不再过滤 dead。
+func _cp_special_targets() -> Array:
 	var out = []
-	var players = get("_players")
 	for idx in range(RunData.get_player_count()):
-		if not _cp_player_dead(players, idx):
-			out.append(idx)
+		out.append(idx)
 	return out
 
 
