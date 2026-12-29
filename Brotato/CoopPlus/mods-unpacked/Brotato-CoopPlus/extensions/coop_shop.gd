@@ -129,7 +129,10 @@ func _switch_shop_carousel(direction: int) -> bool:
     return switched
 
 func _cp_pad_poll() -> void:
-    if _bo_modal_is_open():
+    # 弹窗或库存物品确认页（赠送/合成/丢弃/机械化选择）打开时，手柄方向键
+    # 交给原版/FocusEmulator 在该弹窗内部走；我们的商店兜底只在商店页面上
+    # 生效，否则会把焦点从弹窗按钮上带走。
+    if _bo_modal_is_open() or _has_focused_local_item_popup():
         _cp_pad_down_prev = false
         _cp_pad_up_prev = false
         _cp_pad_last_focus_by_player.clear()
@@ -667,6 +670,8 @@ func _find_shop_focus_fallback_control(player_index: int):
     return null
 
 func _repair_local_mouse_focus(player_index: int) -> void:
+    if _bo_modal_is_open():
+        return
     var api = _get_mouse_shop_api()
     if api == null or not api.has_method("owns_player") or not bool(api.owns_player(player_index)):
         return
@@ -1247,6 +1252,12 @@ func _on_local_shop_mouse_entered(control: Control, player_index: int) -> void:
 func _focus_local_shop_control(control: Control, player_index: int) -> void:
     if not _is_shop_control_focusable(control):
         return
+    # 弹窗/库存物品确认页打开期间，鼠标悬停或延后的修复都不能再把焦点
+    # 从弹窗按钮上抢到底下的商店控件；弹窗自己的按钮仍可被聚焦。
+    if _bo_modal_is_open():
+        return
+    if _has_focused_local_item_popup() and not _is_control_in_any_local_item_popup(control):
+        return
     var api = _get_mouse_shop_api()
     if api == null or not api.has_method("owns_player") or not bool(api.owns_player(player_index)):
         return
@@ -1402,6 +1413,10 @@ func _send_it_on_rejected(sender: int, _recipient: int, _reason: String) -> void
 
 
 func _send_it_restore_focus(local_player: int, other_player: int) -> void:
+        # 转移完成时如果本机正开着赠送/推荐弹窗或库存确认页，不要把焦点从
+        # 弹窗抢回「准备完毕」按钮。
+        if _bo_modal_is_open() or _has_focused_local_item_popup():
+                return
         Utils.focus_player_control(_get_go_button(local_player), local_player)
         var other_api = _send_it_service.get_api() if _send_it_service != null else null
         if other_api != null and other_api.has_method("owns_player") and other_api.owns_player(other_player):
