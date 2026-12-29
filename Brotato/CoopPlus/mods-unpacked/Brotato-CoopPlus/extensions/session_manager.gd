@@ -29,8 +29,22 @@ const BO_LOG_NAME = "Brotato-CoopPlus-SessionManager"
 # and only skips the deferred auto-prime/broadcast while in a selection scene.
 # ==============================================================================
 
+var _cp_allow_host_selection_prime := false
+
+
+# 创建大厅后 Host 自己进入人物选择时，六六也是通过
+# _on_host_local_topology_changed -> _schedule_prime_and_broadcast_after_remote_join
+# 来把本地人物焦点设到第一格。v0.3.29 的“选人场景里一律跳过 prime”把这个
+# 正常初始化也跳掉了，导致 Host 进入选人界面没有手柄焦点。这里只允许来自
+# Host 本地加入/选人入口的那一次 prime，远程 hello 触发的仍然跳过。
+func _on_host_local_topology_changed(local_player_indices: Array) -> void:
+	_cp_allow_host_selection_prime = true
+	._on_host_local_topology_changed(local_player_indices)
+	_cp_allow_host_selection_prime = false
+
+
 func _schedule_prime_and_broadcast_after_remote_join() -> void:
-	if _is_game_host() and _cp_in_selection_scene():
+	if _is_game_host() and _cp_in_selection_scene() and not _cp_allow_host_selection_prime:
 		ModLoaderLog.info("CoopPlus: skipping host selection auto-prime during selection for remote join.", BO_LOG_NAME)
 		return
 	._schedule_prime_and_broadcast_after_remote_join()

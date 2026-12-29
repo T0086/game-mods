@@ -75,7 +75,11 @@ func _cp_selection_player_safe(player_index: int) -> bool:
 # 这些视觉包在本地弹窗期间不应该把本地玩家的原生/手柄焦点抢走。
 # 弹窗关闭后恢复原逻辑。
 func _apply_shop_focus_visual_action(player_index: int, message: Dictionary) -> bool:
-	if _cp_modal_open() and _cp_is_local_player(player_index):
+	# 弹窗期间任何玩家的商店焦点视觉包都不要应用：队友移动手柄时，
+	# six666 会按对方的 player_index 调 FocusEmulator；在只有本机一个
+	# 输入玩家的客户端里，这次调用仍可能把手柄/界面焦点从弹窗按钮上抢走
+	# （表现为接受/拒绝按钮的焦点高亮消失）。弹窗期间全忽略，关闭后恢复。
+	if _cp_modal_open():
 		return true
 	return ._apply_shop_focus_visual_action(player_index, message)
 
