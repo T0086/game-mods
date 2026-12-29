@@ -43,6 +43,9 @@ var _occlusion_scratch := []
 var _endless_focus_key_by_player := {}
 var _cp_pad_down_prev := false
 var _cp_pad_up_prev := false
+# 上一帧各玩家的焦点控件。手柄按键到达时 FocusEmulator 会先处理；如果焦点
+# 已经变了，说明它自己动过了，兜底逻辑不能再补一次，否则一次按键会连跳两格。
+var _cp_pad_last_focus_by_player := {}
 
 
 func _input(event: InputEvent) -> void:
@@ -129,6 +132,7 @@ func _cp_pad_poll() -> void:
     if _bo_modal_is_open():
         _cp_pad_down_prev = false
         _cp_pad_up_prev = false
+        _cp_pad_last_focus_by_player.clear()
         return
     var pressed_down := false
     var pressed_up := false
@@ -144,6 +148,20 @@ func _cp_pad_poll() -> void:
         _cp_handle_pad_nav(-1)
     _cp_pad_down_prev = pressed_down
     _cp_pad_up_prev = pressed_up
+    _cp_pad_remember_focus()
+
+
+func _cp_pad_remember_focus() -> void:
+    for player_index in _shop_focus_guard_player_indices():
+        var pidx = int(player_index)
+        var fe = Utils.get_focus_emulator(pidx)
+        if not _is_live_mouse_ref(fe):
+            continue
+        var current = fe.get("focused_control") if "focused_control" in fe else null
+        if _is_live_mouse_ref(current):
+            _cp_pad_last_focus_by_player[pidx] = current
+        else:
+            _cp_pad_last_focus_by_player.erase(pidx)
 
 
 # 手柄方向键/左摇杆的兜底移动。FocusEmulator 的选人/商店焦点导航在
@@ -159,6 +177,11 @@ func _cp_handle_pad_nav(direction: int) -> void:
             continue
         var current = fe.get("focused_control") if "focused_control" in fe else null
         if not _is_live_mouse_ref(current) or not (current is Control):
+            continue
+        var previous_focus = _cp_pad_last_focus_by_player.get(pidx, null)
+        if _is_live_mouse_ref(previous_focus) and previous_focus != current:
+            # FocusEmulator 已经在这次按键里把焦点移走了：它自己认得这条路，
+            # 不要再补一次（否则多行库存会一次跳两行）。
             continue
         if not has_method("_get_coop_player_container") or not has_method("_get_gear_container"):
             continue
@@ -208,6 +231,9 @@ func _cp_handle_pad_nav(direction: int) -> void:
                 if up_target == null:
                     up_target = _cp_last_focusable(weapons_elements)
                 _cp_focus_shop_target(up_target, pidx, fe)
+            elif in_items and _cp_is_top_row(current, items_elements):
+                # 道具栏顶行往上回到武器栏：优先同一列，其次取横坐标最近的格子。
+                _cp_focus_shop_target(_cp_weapon_above_target(weapons_elements, current), pidx, fe)
 
 
 func _cp_shop_down_target(endless, go_button):
@@ -261,6 +287,53 @@ func _cp_is_bottom_row(control, elements) -> bool:
     if not found:
         return false
     return control.get_global_rect().end.y >= max_bottom - 8.0
+
+
+func _cp_is_top_row(control, elements) -> bool:
+    if not _is_live_mouse_ref(control) or not _is_live_mouse_ref(elements):
+        return false
+    if not (control is Control):
+        return false
+    var min_top := INF
+    var found := false
+    for child in elements.get_children():
+        if _is_inventory_focus_target(child):
+            found = true
+            min_top = min(min_top, child.get_global_rect().position.y)
+    if not found:
+        return false
+    return control.get_global_rect().position.y <= min_top + 8.0
+
+
+# 从道具栏顶行往上回到武器栏时，落到武器栏最下面一行里横坐标最近的一格。
+func _cp_weapon_above_target(elements, reference):
+    if not _is_live_mouse_ref(elements):
+        return null
+    var max_bottom := -INF
+    var found := false
+    for child in elements.get_children():
+        if _is_inventory_focus_target(child):
+            found = true
+            max_bottom = max(max_bottom, child.get_global_rect().end.y)
+    if not found:
+        return null
+    var ref_rect = reference.get_global_rect() if _is_live_mouse_ref(reference) and reference is Control else Rect2()
+    var ref_center = ref_rect.position.x + ref_rect.size.x * 0.5
+    var best = null
+    var best_distance := INF
+    for child in elements.get_children():
+        if not _is_inventory_focus_target(child):
+            continue
+        var rect = child.get_global_rect()
+        if rect.end.y < max_bottom - 8.0:
+            continue
+        var distance = abs(rect.position.x + rect.size.x * 0.5 - ref_center)
+        if distance < best_distance:
+            best_distance = distance
+            best = child
+    if best == null:
+        return _cp_last_focusable(elements)
+    return best
 
 
 func _cp_is_descendant_of(control, ancestor) -> bool:
@@ -971,6 +1044,7 @@ func _find_wired_shop_control_at_mouse():
     var best = null
     var best_area = INF
     var stale := []
+    var popup_surfaces = _visible_shop_popup_surfaces()
     for raw_id in _wired_local_mouse_controls.keys():
         var entry = _wired_local_mouse_controls[raw_id]
         var ref = entry.get("control", null) if typeof(entry) == TYPE_DICTIONARY else null
@@ -984,7 +1058,7 @@ func _find_wired_shop_control_at_mouse():
         # stays wired while a detail popup covers it, and a grid card is small
         # enough to beat the popup it sits behind. Reject anything drawn under a
         # control that the cursor is actually over.
-        if _is_point_covered_by_higher_control(control, mouse_pos, entry):
+        if _is_point_covered_by_higher_control(control, mouse_pos, entry, popup_surfaces):
             continue
         var rect = control.get_global_rect()
         var area = max(1.0, rect.size.x * rect.size.y)
@@ -1005,7 +1079,37 @@ func _find_wired_shop_control_at_mouse():
 # popup is represented), but any *non-wired* ancestor of a wired control counts
 # too: the popup's panel and labels are not wired, yet covering them must still
 # block the grid. Comparing draw order decides the winner.
-func _is_point_covered_by_higher_control(control: Control, point: Vector2, own_entry) -> bool:
+# 商店里的说明页/角色页/属性页本身没有可点的按钮，所以“只检查已接线的
+# 控件”找不到它们：鼠标点在说明页上时，下面那张商店卡/库存格仍然算命中，
+# 点击就穿过去了。这里把当前可见的弹层根节点收集出来，只要它画在候选控件
+# 上面并且盖住了鼠标点，就判为挡住。普通按钮的覆盖仍由上面的已接线控件逻辑
+# 处理（说明页的滚动区/文字区没有按钮，但整块面板要挡住穿透）。
+func _visible_shop_popup_surfaces() -> Array:
+    var out := []
+    if not is_inside_tree():
+        return out
+    var tree = get_tree()
+    if tree == null or tree.current_scene == null:
+        return out
+    _collect_shop_popup_surfaces(tree.current_scene, out)
+    return out
+
+
+func _collect_shop_popup_surfaces(node, out: Array) -> void:
+    if not _is_live_mouse_ref(node):
+        return
+    if node is CanvasItem and not node.is_visible_in_tree():
+        return
+    if node is Control:
+        var node_name = str(node.name)
+        if node_name == "CharacterDescription" or node_name.begins_with("StatPopup") or node_name == "ItemPopup" or node_name == "CoopItemPopup":
+            if not out.has(node):
+                out.append(node)
+    for child in node.get_children():
+        _collect_shop_popup_surfaces(child, out)
+
+
+func _is_point_covered_by_higher_control(control: Control, point: Vector2, own_entry, popup_surfaces: Array = []) -> bool:
     for raw_id in _wired_local_mouse_controls.keys():
         var entry = _wired_local_mouse_controls[raw_id]
         var ref = entry.get("control", null) if typeof(entry) == TYPE_DICTIONARY else null
@@ -1024,6 +1128,24 @@ func _is_point_covered_by_higher_control(control: Control, point: Vector2, own_e
         if not _control_paints_above(surface, control):
             continue
         if not _point_inside_clipping(surface, point):
+            continue
+        return true
+    for raw_surface in popup_surfaces:
+        var popup = raw_surface if _is_live_mouse_ref(raw_surface) else null
+        if popup == null or not (popup is Control) or popup == control:
+            continue
+        if not popup.is_visible_in_tree():
+            continue
+        if popup.is_a_parent_of(control) or control.is_a_parent_of(popup):
+            continue
+        var popup_rect = popup.get_global_rect()
+        if popup_rect.size.x <= 0.0 or popup_rect.size.y <= 0.0:
+            continue
+        if not popup_rect.has_point(point):
+            continue
+        if not _point_inside_clipping(popup, point):
+            continue
+        if not _control_paints_above(popup, control):
             continue
         return true
     return false
