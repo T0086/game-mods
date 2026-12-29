@@ -21,6 +21,10 @@ var _mouse_down_player := -1
 var _hover_element_id := 0
 var _selection_back_down := false
 var _selection_back_id := 0
+var _selection_back_poll_armed := false
+var _selection_back_poll_id := 0
+var _selection_back_emitted_id := 0
+var _selection_back_emitted_msec := -1
 
 func _ready() -> void:
     mouse_filter = MOUSE_FILTER_IGNORE
@@ -42,11 +46,15 @@ func _input(event: InputEvent) -> void:
     if not BO_SETTINGS.gate(self, "ENABLE_MOUSE_CONTROL") or _bo_modal_is_open():
         return
     var back = _find_selection_back_button(scene)
+    # 用 viewport 的鼠标坐标，而不是 event.position：窗口有缩放/拉伸时
+    # event.position 和 Control.get_global_rect() 不在同一坐标系，这里一比对
+    # 就永远不命中，返回键的鼠标点击就漏回原版（而原版在大厅里不响应鼠标）。
+    var mouse_pos = get_viewport().get_mouse_position()
     if event.pressed:
         if back == null or not _live(back) or back.disabled or not back.is_visible_in_tree():
             _selection_back_down = false
             return
-        if back.get_global_rect().has_point(event.position):
+        if back.get_global_rect().has_point(mouse_pos):
             _selection_back_down = true
             _selection_back_id = int(back.get_instance_id())
             get_viewport().set_input_as_handled()
@@ -56,9 +64,22 @@ func _input(event: InputEvent) -> void:
         _selection_back_down = false
         get_viewport().set_input_as_handled()
         if back != null and _live(back) and not back.disabled and int(back.get_instance_id()) == _selection_back_id:
-            if back.is_visible_in_tree() and back.get_global_rect().has_point(event.position):
-                back.emit_signal("pressed")
+            if back.is_visible_in_tree() and back.get_global_rect().has_point(mouse_pos):
+                _emit_selection_back(back)
         _selection_back_id = 0
+
+
+func _emit_selection_back(back) -> void:
+    if not _live(back) or back.disabled or not back.is_visible_in_tree():
+        return
+    var back_id = int(back.get_instance_id())
+    var now = OS.get_ticks_msec()
+    # _input 和 _process 轮询都可能走到这里；同一按钮短时间只发一次。
+    if _selection_back_emitted_id == back_id and now - _selection_back_emitted_msec < 120:
+        return
+    _selection_back_emitted_id = back_id
+    _selection_back_emitted_msec = now
+    back.emit_signal("pressed")
 
 
 func _find_selection_back_button(scene):
@@ -154,12 +175,24 @@ func _poll_selection_mouse(scene, api) -> void:
         _hover_element_id = 0
 
     var mouse_down = Input.is_mouse_button_pressed(BUTTON_LEFT)
+    var back = _find_selection_back_button(scene)
+    var back_pos = get_viewport().get_mouse_position()
+    var back_usable = back != null and _live(back) and not back.disabled and back.is_visible_in_tree()
+    var over_back = back_usable and back.get_global_rect().has_point(back_pos)
     if mouse_down and not _mouse_was_down:
+        # _input 已经接住按下时不再重复处理；它没接住（事件被更早的节点
+        # 消费、或坐标没命中）就由轮询兜底，抬起时补发 pressed。
+        _selection_back_poll_armed = over_back and not _selection_back_down
+        _selection_back_poll_id = int(back.get_instance_id()) if _selection_back_poll_armed else 0
         _mouse_down_element = hovered.get("element", null) if hovered != null else null
         _mouse_down_inventory = hovered.get("inventory", null) if hovered != null else null
         _mouse_down_scene = scene
         _mouse_down_player = int(hovered.get("player_index", -1)) if hovered != null else -1
     elif not mouse_down and _mouse_was_down:
+        if _selection_back_poll_armed and over_back and int(back.get_instance_id()) == _selection_back_poll_id:
+            _emit_selection_back(back)
+        _selection_back_poll_armed = false
+        _selection_back_poll_id = 0
         var element = _mouse_down_element
         var inventory = _mouse_down_inventory
         var pressed_scene = _mouse_down_scene
@@ -478,6 +511,8 @@ func _reset_state() -> void:
     _mouse_down_scene = null
     _mouse_down_player = -1
     _hover_element_id = 0
+    _selection_back_poll_armed = false
+    _selection_back_poll_id = 0
     _mouse_was_down = Input.is_mouse_button_pressed(BUTTON_LEFT)
 
 func _get_api():
