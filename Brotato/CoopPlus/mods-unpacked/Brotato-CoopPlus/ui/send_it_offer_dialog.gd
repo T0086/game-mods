@@ -29,6 +29,7 @@ const RESULT_TIMEOUT := 8.0
 const SUCCESS_LINGER := 1.6
 const PAD_A := 0
 const PAD_B := 1
+const MODAL_OWNER := "send_it_offer_dialog"
 
 var _api = null
 var _service = null
@@ -53,6 +54,8 @@ var _result_deadline := 0.0
 var _notice_left := 0.0
 var _pad_accept_was := false
 var _pad_decline_was := false
+var _last_focus_button: Button = null
+var _focus_log_msec := -1000
 
 
 func _ready() -> void:
@@ -145,10 +148,9 @@ func _on_offer_invited(invite) -> void:
         _set_modal(true)
         _pad_accept_was = _any_joy_button(PAD_A)
         _pad_decline_was = _any_joy_button(PAD_B)
-        if _accept_button.visible and not _accept_button.disabled:
-                _accept_button.grab_focus()
-        else:
-                _decline_button.grab_focus()
+        var initial_focus = _accept_button if (_accept_button.visible and not _accept_button.disabled) else _decline_button
+        _last_focus_button = initial_focus
+        initial_focus.grab_focus()
 
 
 func _process(delta: float) -> void:
@@ -169,6 +171,10 @@ func _process(delta: float) -> void:
                         if _result_deadline <= 0.0:
                                 _finish("")
                 return
+        # 队友在自己商店里移动时，焦点同步/修复可能把原生焦点从接受/拒绝按钮上
+        # 抢走。本帧先检查一次，再排队到所有 _process 结束后复查并拉回。
+        _lock_dialog_focus()
+        call_deferred("_lock_dialog_focus")
         _poll_gamepad()
         if _answered or _active_invite == null:
                 return
@@ -178,6 +184,36 @@ func _process(delta: float) -> void:
                 _finish(tr("SEND_IT_OFFER_TIMED_OUT"))
                 return
         _status.text = _format(tr("SEND_IT_OFFER_COUNTDOWN"), int(ceil(_time_left)))
+
+
+func _lock_dialog_focus() -> void:
+        if _active_invite == null or _answered:
+                return
+        if _root == null or not _root.visible:
+                return
+        var choices := []
+        if _accept_button.visible and not _accept_button.disabled:
+                choices.append(_accept_button)
+        if _decline_button.visible and not _decline_button.disabled:
+                choices.append(_decline_button)
+        if choices.empty():
+                return
+        var focused_now = get_viewport().gui_get_focus_owner()
+        if choices.has(focused_now):
+                _last_focus_button = focused_now
+                return
+        var keep = _last_focus_button if is_instance_valid(_last_focus_button) and choices.has(_last_focus_button) else choices[0]
+        if keep == null:
+                return
+        _last_focus_button = keep
+        var now = OS.get_ticks_msec()
+        if now - _focus_log_msec >= 500:
+                _focus_log_msec = now
+                var owner_path = "null"
+                if is_instance_valid(focused_now) and focused_now is Node:
+                        owner_path = str(focused_now.get_path())
+                ModLoaderLog.info("CoopPlus: offer dialog focus was stolen by %s, regrab %s" % [owner_path, str(keep.name)], "Brotato-CoopPlus-OfferDialog")
+        keep.grab_focus()
 
 
 func _any_joy_button(button: int) -> bool:
@@ -367,9 +403,9 @@ func _set_modal(active: bool) -> void:
                 return
         if active:
                 if _modal.has_method("open"):
-                        _modal.open()
+                        _modal.open(MODAL_OWNER)
         elif _modal.has_method("close"):
-                _modal.close()
+                _modal.close(MODAL_OWNER)
 
 
 func _owns_player(player_index: int) -> bool:

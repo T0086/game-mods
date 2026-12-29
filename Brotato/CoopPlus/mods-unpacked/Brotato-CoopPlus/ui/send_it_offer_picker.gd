@@ -20,6 +20,7 @@ const DIALOG_LAYER := 95
 # The picker is a local convenience, not part of the handshake, so a generous
 # deadline only stops it lingering if the player walks away.
 const IDLE_TIMEOUT := 30.0
+const MODAL_OWNER := "send_it_offer_picker"
 const PAD_A := 0
 const PAD_B := 1
 const PAD_DPAD_UP := 11
@@ -48,6 +49,7 @@ var _pad_up_was := false
 var _pad_down_was := false
 var _pad_repeat := 0.0
 var _last_focus_button: Button = null
+var _focus_log_msec := -1000
 
 
 func _ready() -> void:
@@ -268,20 +270,41 @@ func _process(delta: float) -> void:
         if not _open:
                 return
         # 别人在商店里移动光标/焦点时，可能有焦点同步/修复把原生焦点抢走；
-        # 弹窗打开期间始终把焦点拉回本弹窗当前按钮。
-        var selectable = _selectable_buttons()
-        var focused_now = get_viewport().gui_get_focus_owner()
-        if not selectable.has(focused_now):
-                var keep = _last_focus_button if is_instance_valid(_last_focus_button) and selectable.has(_last_focus_button) else (selectable[0] if not selectable.empty() else null)
-                if keep != null:
-                        _last_focus_button = keep
-                        keep.grab_focus()
+        # 弹窗打开期间始终把焦点拉回本弹窗当前按钮。先立刻检查一次，再排队到
+        # 本帧所有 _process 结束后复查一次，避免“我们刚拉回、别的节点同帧又
+        # 抢走”的顺序问题。
+        _lock_dialog_focus()
+        call_deferred("_lock_dialog_focus")
         _poll_gamepad(delta)
         _time_left -= delta
         if _time_left <= 0.0:
                 _close()
                 return
         _status.text = _format(tr("SEND_IT_OFFER_PICK_COUNTDOWN"), int(ceil(_time_left)))
+
+
+func _lock_dialog_focus() -> void:
+        if not _open:
+                return
+        var selectable = _selectable_buttons()
+        if selectable.empty():
+                return
+        var focused_now = get_viewport().gui_get_focus_owner()
+        if selectable.has(focused_now):
+                _last_focus_button = focused_now
+                return
+        var keep = _last_focus_button if is_instance_valid(_last_focus_button) and selectable.has(_last_focus_button) else selectable[0]
+        if keep == null:
+                return
+        _last_focus_button = keep
+        var now = OS.get_ticks_msec()
+        if now - _focus_log_msec >= 500:
+                _focus_log_msec = now
+                var owner_path = "null"
+                if is_instance_valid(focused_now) and focused_now is Node:
+                        owner_path = str(focused_now.get_path())
+                ModLoaderLog.info("CoopPlus: picker focus was stolen by %s, regrab %s" % [owner_path, str(keep.name)], "Brotato-CoopPlus-OfferPicker")
+        keep.grab_focus()
 
 
 func _on_pick(recipient: int) -> void:
@@ -320,9 +343,9 @@ func _set_modal(active: bool) -> void:
                 return
         if active:
                 if _modal.has_method("open"):
-                        _modal.open()
+                        _modal.open(MODAL_OWNER)
         elif _modal.has_method("close"):
-                _modal.close()
+                _modal.close(MODAL_OWNER)
 
 
 func _close() -> void:

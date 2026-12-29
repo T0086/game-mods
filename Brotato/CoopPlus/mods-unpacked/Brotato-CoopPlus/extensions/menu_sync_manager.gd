@@ -1,5 +1,7 @@
 extends "res://mods-unpacked/six666-BrotatoOnline/scripts/menu_sync_manager.gd"
 
+var _cp_modal_focus_log_msec := -1000
+
 # CoopPlus extension for six666-BrotatoOnline menu_sync_manager.gd
 # Fixes addressed:
 # 5. Premature action deduplication: erase action_id if rejected by guard or unresolvable player index [audit menu_sync:770-790]
@@ -80,6 +82,10 @@ func _apply_shop_focus_visual_action(player_index: int, message: Dictionary) -> 
 	# 输入玩家的客户端里，这次调用仍可能把手柄/界面焦点从弹窗按钮上抢走
 	# （表现为接受/拒绝按钮的焦点高亮消失）。弹窗期间全忽略，关闭后恢复。
 	if _cp_modal_open():
+		var now = OS.get_ticks_msec()
+		if now - _cp_modal_focus_log_msec >= 500:
+			_cp_modal_focus_log_msec = now
+			ModLoaderLog.info("CoopPlus: ignoring remote shop_focus during modal (player=%d target=%s)" % [player_index, str(message.get("target", ""))], BO_LOG_NAME)
 		return true
 	return ._apply_shop_focus_visual_action(player_index, message)
 

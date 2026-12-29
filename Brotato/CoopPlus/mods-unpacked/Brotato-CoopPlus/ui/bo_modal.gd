@@ -25,7 +25,10 @@ const SUSPEND_META := "bo_player_list_modal_input_suspended"
 # the base mod sweeps 8 for safety, so match it.
 const EMULATOR_SWEEP := 8
 
-var _open := false
+# 弹窗可以叠着开（例如送物品选择页还开着时又收到一条推荐邀请）。按 owner
+# 计数，只有最后一个弹窗关闭时才真正撤掉模态标记/恢复 FocusEmulator，否则
+# 先关的那个会把后开弹窗的保护一起撤掉，队友移动手柄又能抢走焦点。
+var _owners := {}
 # Prior set_process_input state per emulator, so restoring never re-enables input
 # on an emulator that was already off for an unrelated reason.
 var _suspended := []
@@ -38,21 +41,24 @@ func _ready() -> void:
 
 
 func is_open() -> bool:
-        return _open
+        return not _owners.empty()
 
 
-func open() -> void:
-        if _open:
+func open(owner_id: String = "default") -> void:
+        var was_open = is_open()
+        _owners[owner_id] = true
+        if was_open:
                 return
-        _open = true
         _suspend_emulators(true)
         _publish(true)
 
 
-func close() -> void:
-        if not _open:
+func close(owner_id: String = "default") -> void:
+        if not _owners.has(owner_id):
                 return
-        _open = false
+        _owners.erase(owner_id)
+        if not _owners.empty():
+                return
         _suspend_emulators(false)
         _publish(false)
 
