@@ -70,10 +70,10 @@ func _repair_main_menu(tree) -> void:
 		columns.append(buttons)
 		for button in buttons:
 			key_parts.append(str(button.get_instance_id()))
-	var key = "|".join(key_parts)
-	if key == _main_menu_key:
-		return
-	_main_menu_key = key
+	# Do not cache by key: six666-BrotatoOnline's public_lobby_browser rewrites
+	# the left-column focus links every frame, and other mods can do the same.
+	# Reapplying the full chain each poll keeps the visual order authoritative.
+	_main_menu_key = "|".join(key_parts)
 	for buttons in columns:
 		var count = buttons.size()
 		for i in range(count):

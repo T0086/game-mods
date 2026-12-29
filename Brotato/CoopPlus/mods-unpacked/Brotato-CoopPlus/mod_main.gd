@@ -22,7 +22,7 @@ const BASE_EXTENSIONS = [
 # fix is causing me trouble", which is a decision that only makes sense to apply
 # from a clean start -- and these override many methods each, so a per-method
 # runtime gate would be invasive for no real benefit. Gated at install time.
-const HOTFIX_EXTENSIONS = ["session_manager", "menu_sync_manager", "battle_replica_manager"]
+const HOTFIX_EXTENSIONS = ["session_manager", "menu_sync_manager", "battle_replica_manager", "public_lobby_browser"]
 
 # Settings-screen labels, keyed by the exact (uppercase) config key.
 #

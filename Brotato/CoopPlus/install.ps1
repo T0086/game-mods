@@ -2,7 +2,7 @@
     [string]$BrotatoDir = "E:\SteamLibrary\steamapps\common\Brotato"
 )
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $BrotatoDir          # steamapps
+$root = Split-Path -Parent (Split-Path -Parent $BrotatoDir)          # steamapps
 $workshop = Join-Path $root "workshop\content\1942280"
 $onlineDir = Join-Path $workshop "3741034628"
 $betterDir = Join-Path $workshop "3801438069"
