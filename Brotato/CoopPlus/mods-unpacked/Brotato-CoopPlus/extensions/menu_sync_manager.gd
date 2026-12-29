@@ -81,13 +81,36 @@ func _apply_shop_focus_visual_action(player_index: int, message: Dictionary) -> 
 	# six666 会按对方的 player_index 调 FocusEmulator；在只有本机一个
 	# 输入玩家的客户端里，这次调用仍可能把手柄/界面焦点从弹窗按钮上抢走
 	# （表现为接受/拒绝按钮的焦点高亮消失）。弹窗期间全忽略，关闭后恢复。
-	if _cp_modal_open():
+	var modal = _cp_modal_open()
+	var inventory_popup = _cp_inventory_popup_focused()
+	if modal or inventory_popup:
 		var now = OS.get_ticks_msec()
 		if now - _cp_modal_focus_log_msec >= 500:
 			_cp_modal_focus_log_msec = now
-			ModLoaderLog.info("CoopPlus: ignoring remote shop_focus during modal (player=%d target=%s)" % [player_index, str(message.get("target", ""))], BO_LOG_NAME)
+			ModLoaderLog.info("CoopPlus: ignoring remote shop_focus during %s (player=%d target=%s)" % ["modal" if modal else "inventory popup", player_index, str(message.get("target", ""))], BO_LOG_NAME)
 		return true
 	return ._apply_shop_focus_visual_action(player_index, message)
+
+
+# 道具赠送/合成/丢弃用的库存物品弹窗（原版 ItemPopup，不是 bo_modal 管理的
+# 自绘弹窗）：点击库存格后 _focused + _is_inventory_element 为 true。它打开
+# 期间也属于模态确认，队友移动手柄的 shop_focus 不能来抢它的按钮焦点。
+func _cp_inventory_popup_focused() -> bool:
+	var shop = _find_shop_node()
+	if not _is_valid_shop_node(shop) or not shop.has_method("_get_item_popup"):
+		return false
+	var count = 4
+	if RunData != null and RunData.has_method("get_player_count"):
+		count = max(4, int(RunData.get_player_count()))
+	for idx in range(count):
+		var popup = shop._get_item_popup(idx)
+		if not _is_live_ref(popup) or not (popup is Control) or not popup.is_visible_in_tree():
+			continue
+		if not ("_focused" in popup and bool(popup.get("_focused"))):
+			continue
+		if "_is_inventory_element" in popup and bool(popup.get("_is_inventory_element")):
+			return true
+	return false
 
 
 func _cp_modal_open() -> bool:

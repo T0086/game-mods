@@ -243,6 +243,10 @@ func _send_it_format(template: String, player_number: int) -> String:
 # focus machinery owns the event stream, and this popup only cares whether the card
 # it is showing right now is a valid, unpurchased shop offer.
 
+var _cp_last_popup_focus = null
+var _cp_focus_log_msec := -1000
+
+
 func _process(delta: float) -> void:
         # BasePopup._process() owns the popup's per-frame repositioning, and this
         # override must keep chaining to it: the card grows when the offer row
@@ -251,6 +255,11 @@ func _process(delta: float) -> void:
         # `_send_it_offer_armed` instead, so the two concerns do not fight over one
         # flag. The per-frame cost is one key test.
         ._process(delta)
+        # 道具赠送/合成/丢弃的库存物品弹窗：队友移动手柄的远程 shop_focus 可能
+        # 把原生焦点从弹窗按钮上抢走。弹窗聚焦期间保住焦点（只在本弹窗按钮之间
+        # 认定合法焦点，方向键在弹窗内切换不受影响），并在本帧末尾再复查一次。
+        _cp_lock_inventory_popup_focus()
+        call_deferred("_cp_lock_inventory_popup_focus")
         var offer_input = Input.is_key_pressed(SEND_IT_OFFER_KEY) or _send_it_pad_offer_pressed()
         var just_pressed = _send_it_note_key_state(offer_input)
         if not _send_it_offer_armed:
@@ -481,3 +490,44 @@ func _get_new_position(control: Control, panel: Node) -> Vector2:
                         if parent_rect.end.x - (pos.x + rect_size.x) >= offset:
                                 pos.x += offset
         return pos
+
+
+# 库存物品弹窗（道具赠送/合成/丢弃）打开时，把原生焦点保持在弹窗内的按钮上。
+# 远程焦点同步或别的修复代码抢走焦点时，本帧末尾的 deferred 调用会再抢回来。
+func _cp_lock_inventory_popup_focus() -> void:
+        if not _focused or not _is_inventory_element or not is_visible_in_tree():
+                return
+        if _send_it_modal_is_open():
+                return
+        var buttons := []
+        _cp_collect_popup_focus_buttons(self, buttons)
+        if buttons.empty():
+                return
+        var focused = get_viewport().gui_get_focus_owner()
+        if buttons.has(focused):
+                _cp_last_popup_focus = focused
+                return
+        var keep = _cp_last_popup_focus if is_instance_valid(_cp_last_popup_focus) and buttons.has(_cp_last_popup_focus) else buttons[0]
+        if keep == null:
+                return
+        _cp_last_popup_focus = keep
+        var now = OS.get_ticks_msec()
+        if now - _cp_focus_log_msec >= 500:
+                _cp_focus_log_msec = now
+                var owner_path = "null"
+                if is_instance_valid(focused) and focused is Node:
+                        owner_path = str(focused.get_path())
+                ModLoaderLog.info("CoopPlus: inventory popup focus was stolen by %s, regrab %s" % [owner_path, str(keep.name)], "Brotato-CoopPlus-ItemPopup")
+        keep.grab_focus()
+
+
+func _cp_collect_popup_focus_buttons(node, out: Array) -> void:
+        if node == null or not is_instance_valid(node):
+                return
+        if node is BaseButton:
+                var button = node
+                if button.is_visible_in_tree() and not button.disabled and button.focus_mode != Control.FOCUS_NONE:
+                        if not out.has(button):
+                                out.append(button)
+        for child in node.get_children():
+                _cp_collect_popup_focus_buttons(child, out)
