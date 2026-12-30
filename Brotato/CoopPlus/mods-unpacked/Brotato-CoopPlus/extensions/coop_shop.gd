@@ -180,6 +180,11 @@ func _cp_inventory_popup_has_gui_focus() -> bool:
     var owner = get_viewport().gui_get_focus_owner()
     if owner == null or not is_instance_valid(owner):
         return false
+    if not (owner is Control) or not owner.is_visible_in_tree():
+        # 弹窗隐藏后 Godot 不一定马上把 GUI 焦点交给新控件；隐藏按钮仍可能是
+        # focus owner。若只看祖先不看可见性，玩家点过一次库存物品/机械化后
+        # 手柄兜底会永久被误停用。
+        return false
     return _is_control_in_any_local_item_popup(owner)
 
 
@@ -242,14 +247,14 @@ func _cp_handle_pad_nav(direction: int) -> void:
                     continue
                 var up_target = _cp_shop_down_target(endless, null)
                 if up_target == null:
-                    up_target = _cp_last_focusable(items_elements)
+                    up_target = _cp_last_visible_focusable(items_elements)
                 if up_target == null:
-                    up_target = _cp_last_focusable(weapons_elements)
+                    up_target = _cp_last_visible_focusable(weapons_elements)
                 _cp_focus_shop_target(up_target, pidx, fe)
             elif _is_live_mouse_ref(endless) and current == endless:
-                var up_target = _cp_last_focusable(items_elements)
+                var up_target = _cp_last_visible_focusable(items_elements)
                 if up_target == null:
-                    up_target = _cp_last_focusable(weapons_elements)
+                    up_target = _cp_last_visible_focusable(weapons_elements)
                 _cp_focus_shop_target(up_target, pidx, fe)
             elif in_items and _cp_is_top_row(current, items_elements):
                 # 道具栏顶行往上回到武器栏：优先同一列，其次取横坐标最近的格子。
@@ -290,6 +295,25 @@ func _cp_last_focusable(elements):
     for child in elements.get_children():
         if _is_inventory_focus_target(child):
             target = child
+    return target
+
+
+# 优先取 ScrollContainer 可视区内的最后一格，避免把焦点丢到水平/垂直滚动
+# 容器外面看不见的格子上（看起来像焦点消失了）。
+func _cp_last_visible_focusable(elements):
+    if not _is_live_mouse_ref(elements):
+        return null
+    var scroll = elements.get_parent()
+    var view = scroll.get_global_rect() if _is_live_mouse_ref(scroll) and scroll is Control else Rect2()
+    var target = null
+    for child in elements.get_children():
+        if not _is_inventory_focus_target(child):
+            continue
+        if view.size.x > 0.0 and view.size.y > 0.0 and not view.intersects(child.get_global_rect()):
+            continue
+        target = child
+    if target == null:
+        return _cp_last_focusable(elements)
     return target
 
 
