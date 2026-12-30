@@ -59,10 +59,13 @@ func _input(event: InputEvent) -> void:
         if event.pressed:
             var b = int(event.button_index)
             var joy_dir = 0
-            if b == CP_PAD_DPAD_DOWN:
-                joy_dir = 1
-            elif b == CP_PAD_DPAD_UP:
+            # 用游戏自己的 ui_up/ui_down 动作判断，不用原始按键索引：
+            # 部分 Xbox 手柄/驱动下 D-pad 上在原始枚举里会落到 12，和
+            # 我们写死的 11/12 正好相反（“上”被当成“下”）。
+            if _cp_event_matches_vertical_action(event, -1):
                 joy_dir = -1
+            elif _cp_event_matches_vertical_action(event, 1):
+                joy_dir = 1
             ModLoaderLog.info("CoopPlus: shop joy button=%d device=%d dir=%d" % [b, int(event.device), joy_dir], "Brotato-CoopPlus-ShopPad")
             if joy_dir != 0:
                 if _cp_event_pad_boundary(joy_dir):
@@ -72,11 +75,15 @@ func _input(event: InputEvent) -> void:
                         _cp_pad_up_prev = true
                     get_viewport().set_input_as_handled()
         return
-    if event is InputEventJoypadMotion and int(event.axis) == CP_PAD_LEFT_Y:
-        var v = float(event.axis_value)
+    if event is InputEventJoypadMotion:
+        var motion_dir = 0
+        if _cp_event_matches_vertical_action(event, -1):
+            motion_dir = -1
+        elif _cp_event_matches_vertical_action(event, 1):
+            motion_dir = 1
+        var down_now = motion_dir == 1
+        var up_now = motion_dir == -1
         var stick_dir = 0
-        var down_now = v > 0.55
-        var up_now = v < -0.55
         if down_now and not _cp_event_stick_down_prev:
             stick_dir = 1
         elif up_now and not _cp_event_stick_up_prev:
@@ -84,7 +91,7 @@ func _input(event: InputEvent) -> void:
         _cp_event_stick_down_prev = down_now
         _cp_event_stick_up_prev = up_now
         if stick_dir != 0:
-            ModLoaderLog.info("CoopPlus: shop joy axis1 value=%.2f dir=%d device=%d" % [v, stick_dir, int(event.device)], "Brotato-CoopPlus-ShopPad")
+            ModLoaderLog.info("CoopPlus: shop joy motion axis=%d value=%.2f dir=%d device=%d" % [int(event.axis), float(event.axis_value), stick_dir, int(event.device)], "Brotato-CoopPlus-ShopPad")
             if _cp_event_pad_boundary(stick_dir):
                 if stick_dir > 0:
                     _cp_pad_down_prev = true
@@ -180,14 +187,8 @@ func _cp_pad_poll() -> void:
         _cp_pad_up_prev = false
         _cp_pad_last_focus_by_player.clear()
         return
-    var pressed_down := false
-    var pressed_up := false
-    for device in Input.get_connected_joypads():
-        var d = int(device)
-        if Input.is_joy_button_pressed(d, CP_PAD_DPAD_DOWN) or Input.get_joy_axis(d, CP_PAD_LEFT_Y) > 0.65:
-            pressed_down = true
-        if Input.is_joy_button_pressed(d, CP_PAD_DPAD_UP) or Input.get_joy_axis(d, CP_PAD_LEFT_Y) < -0.65:
-            pressed_up = true
+    var pressed_down := _cp_any_vertical_action_held(1)
+    var pressed_up := _cp_any_vertical_action_held(-1)
     if pressed_down and not _cp_pad_down_prev:
         _cp_handle_pad_nav(1)
     if pressed_up and not _cp_pad_up_prev:
@@ -231,9 +232,53 @@ func _cp_inventory_popup_has_gui_focus() -> bool:
     return _is_control_in_any_local_item_popup(owner)
 
 
+# 按游戏动作判断上/下：ui_up / ui_down 及各个按设备生成的 ui_up_<device>、
+# ui_down_<device>。方向和按键索引完全交给 InputMap，避免不同手柄/驱动下
+# 的原始按钮或轴符号差异导致上当成下。
+func _cp_event_matches_vertical_action(event, direction: int) -> bool:
+    var prefix = "ui_up" if direction < 0 else "ui_down"
+    for action in InputMap.get_actions():
+        var action_name = str(action)
+        if action_name != prefix and not action_name.begins_with(prefix + "_"):
+            continue
+        if event.is_action(action_name):
+            return true
+    return false
+
+
+func _cp_any_vertical_action_held(direction: int) -> bool:
+    var prefix = "ui_up" if direction < 0 else "ui_down"
+    for action in InputMap.get_actions():
+        var action_name = str(action)
+        if action_name != prefix and not action_name.begins_with(prefix + "_"):
+            continue
+        if Input.is_action_pressed(action_name):
+            return true
+    return false
+
+
 # 事件版的方向键边界移动：只看当前焦点所在位置是否已经到了跨区边界，
 # 到了就把焦点移到目标，返回是否动作。不比较上一帧焦点，因此不依赖
 # FocusEmulator 先处理还是后处理；同一按键也不会被轮询再补一次。
+func _cp_shop_item_target_above_weapons(player_index: int):
+    if not has_method("_get_shop_items_container"):
+        return null
+    var container = _get_shop_items_container(player_index)
+    if not _is_live_mouse_ref(container):
+        return null
+    var shop_items = container.get("_shop_items") if "_shop_items" in container else null
+    if typeof(shop_items) != TYPE_ARRAY:
+        return null
+    var target = null
+    for shop_item in shop_items:
+        if not _is_live_mouse_ref(shop_item):
+            continue
+        var button = shop_item.get("_button") if "_button" in shop_item else null
+        if _is_shop_control_focusable(button):
+            target = button
+    return target
+
+
 func _cp_event_pad_boundary(direction: int) -> bool:
     if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus():
         return false
@@ -293,6 +338,8 @@ func _cp_event_pad_boundary(direction: int) -> bool:
                     target = _cp_last_visible_focusable(weapons_elements)
             elif in_items and _cp_is_top_row(current, items_elements):
                 target = _cp_weapon_above_target(weapons_elements, current)
+            elif in_weapons and _cp_is_top_row(current, weapons_elements):
+                target = _cp_shop_item_target_above_weapons(pidx)
         if _is_live_mouse_ref(target) and target != current:
             _cp_focus_shop_target(target, pidx, fe)
             moved = true
@@ -370,6 +417,9 @@ func _cp_handle_pad_nav(direction: int) -> void:
             elif in_items and _cp_is_top_row(current, items_elements):
                 # 道具栏顶行往上回到武器栏：优先同一列，其次取横坐标最近的格子。
                 _cp_focus_shop_target(_cp_weapon_above_target(weapons_elements, current), pidx, fe)
+            elif in_weapons and _cp_is_top_row(current, weapons_elements):
+                # 武器栏顶行往上回到最下面那张商店卡，再往上由原版接刷新。
+                _cp_focus_shop_target(_cp_shop_item_target_above_weapons(pidx), pidx, fe)
 
 
 func _cp_shop_down_target(endless, go_button):
