@@ -132,7 +132,7 @@ func _cp_pad_poll() -> void:
     # 弹窗或库存物品确认页（赠送/合成/丢弃/机械化选择）打开时，手柄方向键
     # 交给原版/FocusEmulator 在该弹窗内部走；我们的商店兜底只在商店页面上
     # 生效，否则会把焦点从弹窗按钮上带走。
-    if _bo_modal_is_open() or _has_focused_local_item_popup():
+    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus():
         _cp_pad_down_prev = false
         _cp_pad_up_prev = false
         _cp_pad_last_focus_by_player.clear()
@@ -172,6 +172,17 @@ func _cp_pad_remember_focus() -> void:
 # 不可靠（focus_neighbour 被库存脚本重写/目标不在当前焦点树内时直接不动）。
 # 这里在 FocusEmulator 自己处理完输入后，只在确实该跨区且它没动时补一次，
 # 直接调用游戏自己的 Utils.focus_player_control，并把焦点同步排队给 six666。
+# 库存物品弹窗真正的“模态”判断看当前 GUI 焦点是否在弹窗按钮里，而不是看
+# 弹窗节点的 _focused/_is_inventory_element 残留标志；否则玩家用鼠标点过
+# 一次库存物品后，这两个标志可能一直为真，手柄在道具栏/无尽/准备之间的
+# 兜底整段失效（第 20 波尤其明显）。
+func _cp_inventory_popup_has_gui_focus() -> bool:
+    var owner = get_viewport().gui_get_focus_owner()
+    if owner == null or not is_instance_valid(owner):
+        return false
+    return _is_control_in_any_local_item_popup(owner)
+
+
 func _cp_handle_pad_nav(direction: int) -> void:
     for player_index in _shop_focus_guard_player_indices():
         var pidx = int(player_index)
