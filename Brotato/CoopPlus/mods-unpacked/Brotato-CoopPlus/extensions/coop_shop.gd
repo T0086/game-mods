@@ -379,14 +379,11 @@ func _cp_handle_pad_nav(direction: int) -> void:
         var previous_focus = _cp_pad_last_focus_by_player.get(pidx, null)
         ModLoaderLog.info("CoopPlus: shop pad dir=%d player=%d current=%s in_items=%s in_weapons=%s endless=%s go=%s prev=%s" % [direction, pidx, str(current.get_path()), str(in_items), str(in_weapons), str(endless != null and endless == current), str(go_button == current), str(previous_focus.get_path()) if _is_live_mouse_ref(previous_focus) and previous_focus is Node else "null"], "Brotato-CoopPlus-ShopPad")
         if _is_live_mouse_ref(previous_focus) and previous_focus != current:
-            # 只有 FocusEmulator 在同一个库存容器内部把焦点移了一行（多行
-            # 武器/道具）时才跳过，避免一次按键连跳两格。若它移到了无尽/
-            # 准备按钮，下面基于 current 的分支本来就不会再触发；不能因为
-            # 焦点变了就无条件跳过，否则在特殊边界上会漏掉兜底。
-            var prev_in_items = _cp_is_descendant_of(previous_focus, items_elements)
-            var prev_in_weapons = _cp_is_descendant_of(previous_focus, weapons_elements)
-            if (prev_in_items and in_items) or (prev_in_weapons and in_weapons):
-                continue
+            # FocusEmulator/原版已经在这次按键里把焦点移走了：它自己认得这条路，
+            # 兜底不能再按 current 再推一次，否则会连跳两格（道具→武器→商店、
+            # 准备→无尽→道具）。方向判断已改用 ui_up/ui_down 动作；只有
+            # 上一帧和当前焦点相同（原生没动）时才由这里的兜底移动。
+            continue
         if direction > 0:
             if in_weapons and _cp_is_bottom_row(current, weapons_elements):
                 var target = _cp_first_focusable(items_elements)
