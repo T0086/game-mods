@@ -43,12 +43,55 @@ var _occlusion_scratch := []
 var _endless_focus_key_by_player := {}
 var _cp_pad_down_prev := false
 var _cp_pad_up_prev := false
+var _cp_event_stick_down_prev := false
+var _cp_event_stick_up_prev := false
 # 上一帧各玩家的焦点控件。手柄按键到达时 FocusEmulator 会先处理；如果焦点
 # 已经变了，说明它自己动过了，兜底逻辑不能再补一次，否则一次按键会连跳两格。
 var _cp_pad_last_focus_by_player := {}
 
 
 func _input(event: InputEvent) -> void:
+    # 手柄方向键在商店边界（道具/武器/无尽/准备）用事件直接接管，不再只靠
+    # _process 轮询：轮询对“上”方向的原始按键判断在部分手柄/驱动组合下会
+    # 漏掉，原版 FocusEmulator 就会把“上”当成别的方向（例如道具栏里往左
+    # 一格）或者不动。事件驱动绕过这个判断，且只在跨区边界真正动作。
+    if event is InputEventJoypadButton:
+        if event.pressed:
+            var b = int(event.button_index)
+            var joy_dir = 0
+            if b == CP_PAD_DPAD_DOWN:
+                joy_dir = 1
+            elif b == CP_PAD_DPAD_UP:
+                joy_dir = -1
+            ModLoaderLog.info("CoopPlus: shop joy button=%d device=%d dir=%d" % [b, int(event.device), joy_dir], "Brotato-CoopPlus-ShopPad")
+            if joy_dir != 0:
+                if _cp_event_pad_boundary(joy_dir):
+                    if joy_dir > 0:
+                        _cp_pad_down_prev = true
+                    else:
+                        _cp_pad_up_prev = true
+                    get_viewport().set_input_as_handled()
+        return
+    if event is InputEventJoypadMotion and int(event.axis) == CP_PAD_LEFT_Y:
+        var v = float(event.axis_value)
+        var stick_dir = 0
+        var down_now = v > 0.55
+        var up_now = v < -0.55
+        if down_now and not _cp_event_stick_down_prev:
+            stick_dir = 1
+        elif up_now and not _cp_event_stick_up_prev:
+            stick_dir = -1
+        _cp_event_stick_down_prev = down_now
+        _cp_event_stick_up_prev = up_now
+        if stick_dir != 0:
+            ModLoaderLog.info("CoopPlus: shop joy axis1 value=%.2f dir=%d device=%d" % [v, stick_dir, int(event.device)], "Brotato-CoopPlus-ShopPad")
+            if _cp_event_pad_boundary(stick_dir):
+                if stick_dir > 0:
+                    _cp_pad_down_prev = true
+                else:
+                    _cp_pad_up_prev = true
+                get_viewport().set_input_as_handled()
+        return
     if event is InputEventKey and event.pressed and not event.echo:
         var key = event.scancode
         if key != SHOP_PREV_KEY and key != SHOP_NEXT_KEY:
@@ -186,6 +229,74 @@ func _cp_inventory_popup_has_gui_focus() -> bool:
         # 手柄兜底会永久被误停用。
         return false
     return _is_control_in_any_local_item_popup(owner)
+
+
+# 事件版的方向键边界移动：只看当前焦点所在位置是否已经到了跨区边界，
+# 到了就把焦点移到目标，返回是否动作。不比较上一帧焦点，因此不依赖
+# FocusEmulator 先处理还是后处理；同一按键也不会被轮询再补一次。
+func _cp_event_pad_boundary(direction: int) -> bool:
+    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus():
+        return false
+    if not has_method("_get_coop_player_container") or not has_method("_get_gear_container"):
+        return false
+    var moved := false
+    for player_index in _shop_focus_guard_player_indices():
+        var pidx = int(player_index)
+        var fe = Utils.get_focus_emulator(pidx)
+        if not _is_live_mouse_ref(fe):
+            continue
+        var current = fe.get("focused_control") if "focused_control" in fe else null
+        if not _is_live_mouse_ref(current) or not (current is Control):
+            continue
+        var player_container = _get_coop_player_container(pidx)
+        if not _is_live_mouse_ref(player_container):
+            continue
+        var gear = _get_gear_container(pidx)
+        if not _is_live_mouse_ref(gear):
+            continue
+        var items_container = gear.get("items_container") if "items_container" in gear else null
+        var weapons_container = gear.get("weapons_container") if "weapons_container" in gear else null
+        var items_elements = _inventory_elements_node(items_container)
+        var weapons_elements = _inventory_elements_node(weapons_container)
+        var go_button = _get_go_button(pidx) if has_method("_get_go_button") else null
+        var endless = player_container.get_node_or_null("%EndlessButton")
+        if endless == null:
+            endless = player_container.find_node("EndlessButton", true, false)
+        var in_items = _cp_is_descendant_of(current, items_elements)
+        var in_weapons = _cp_is_descendant_of(current, weapons_elements)
+        var target = null
+        if direction > 0:
+            if in_weapons and _cp_is_bottom_row(current, weapons_elements):
+                target = _cp_first_focusable(items_elements)
+                if target == null:
+                    target = _cp_shop_down_target(endless, go_button)
+            elif in_items and _cp_is_bottom_row(current, items_elements):
+                target = _cp_shop_down_target(endless, go_button)
+            elif _is_live_mouse_ref(endless) and current == endless:
+                target = go_button
+        else:
+            if _is_live_mouse_ref(go_button) and current == go_button:
+                var stats = _cp_visible_stats_container(player_container)
+                if stats != null:
+                    stats.focus_mode = Control.FOCUS_ALL
+                    stats.focus_neighbour_bottom = stats.get_path_to(go_button)
+                    target = stats
+                else:
+                    target = _cp_shop_down_target(endless, null)
+                    if target == null:
+                        target = _cp_last_visible_focusable(items_elements)
+                    if target == null:
+                        target = _cp_last_visible_focusable(weapons_elements)
+            elif _is_live_mouse_ref(endless) and current == endless:
+                target = _cp_last_visible_focusable(items_elements)
+                if target == null:
+                    target = _cp_last_visible_focusable(weapons_elements)
+            elif in_items and _cp_is_top_row(current, items_elements):
+                target = _cp_weapon_above_target(weapons_elements, current)
+        if _is_live_mouse_ref(target) and target != current:
+            _cp_focus_shop_target(target, pidx, fe)
+            moved = true
+    return moved
 
 
 func _cp_handle_pad_nav(direction: int) -> void:
