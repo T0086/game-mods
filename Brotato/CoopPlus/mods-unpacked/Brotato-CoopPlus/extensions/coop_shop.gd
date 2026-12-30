@@ -182,7 +182,7 @@ func _cp_pad_poll() -> void:
     # 弹窗或库存物品确认页（赠送/合成/丢弃/机械化选择）打开时，手柄方向键
     # 交给原版/FocusEmulator 在该弹窗内部走；我们的商店兜底只在商店页面上
     # 生效，否则会把焦点从弹窗按钮上带走。
-    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus():
+    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus() or _has_focused_local_item_popup():
         _cp_pad_down_prev = false
         _cp_pad_up_prev = false
         _cp_pad_last_focus_by_player.clear()
@@ -280,7 +280,10 @@ func _cp_shop_item_target_above_weapons(player_index: int):
 
 
 func _cp_event_pad_boundary(direction: int) -> bool:
-    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus():
+    # 库存物品弹窗（合成/丢弃/赠送/机械化）打开期间，上下键必须留给弹窗
+    # 自己的按钮/滚动区；否则 FocusEmulator.focused_control 还可能指着武器格，
+    # 会把“上”当成从武器栏跨到商店卡，直接跳出合成弹窗。
+    if _bo_modal_is_open() or _cp_inventory_popup_has_gui_focus() or _has_focused_local_item_popup():
         return false
     if not has_method("_get_coop_player_container") or not has_method("_get_gear_container"):
         return false
